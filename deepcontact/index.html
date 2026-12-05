@@ -180,6 +180,10 @@ html.win-open{overflow:hidden}
 .cam-tabs .mini[aria-pressed=true]{background:var(--ink);color:var(--water)}
 .cam-note{text-align:center}
 @media (prefers-reduced-motion:reduce){.livedot,.cam-screen .rec{animation:none}}
+.cam-screen{cursor:pointer}
+.cam-screen:focus-visible{outline:2px dashed var(--ink);outline-offset:4px}
+.cam-screen.shake{animation:camshake .34s linear}
+@keyframes camshake{0%{transform:translate(0,0)}15%{transform:translate(-5px,3px)}30%{transform:translate(4px,-4px)}45%{transform:translate(-3px,-2px)}60%{transform:translate(3px,3px)}80%{transform:translate(-1px,1px)}100%{transform:translate(0,0)}}
 /* ---------- Welcome video ---------- */
 .btn.big{font-size:clamp(17px,2.6vw,22px);padding:14px 26px;cursor:pointer}
 .film{position:relative;align-self:center;width:min(100%,56vh,520px);aspect-ratio:1;border:2px solid var(--ink);background:var(--void);cursor:pointer;overflow:hidden}
@@ -373,6 +377,7 @@ html.win-open{overflow:hidden}
     <a class="back" href="../">&larr; Back to xrprof</a>
     <p>The enrollment terminal is part of the fiction. It reads only what your browser already shares with any page (time zone, language, screen size). Nothing is stored or sent anywhere.</p>
     <p>Hangar crew figure: <a href="https://sketchfab.com/3d-models/low-poly-male-7d601a034c1c45e68151bddf386e48b3" rel="noopener">&ldquo;Low Poly Male&rdquo;</a> by Loves_Art, <a href="http://creativecommons.org/licenses/by/4.0/" rel="noopener">CC BY 4.0</a>, modified (hair removed, hard hat added).</p>
+    <p>Fish: <a href="https://sketchfab.com/3d-models/tuna-fish-642c6515d893474a8fc8f129491efcac" rel="noopener">&ldquo;Tuna Fish&rdquo;</a> by GoldenZtuff, <a href="http://creativecommons.org/licenses/by/4.0/" rel="noopener">CC BY 4.0</a>, simplified.</p>
     <button type="button" class="mini" id="replay">Replay enrollment</button>
     <p>&copy; 2026 Daniel Pimentel. xrprof.org</p>
   </footer>
@@ -470,7 +475,8 @@ html.win-open{overflow:hidden}
 <script src="dc-sub.js?v=00b70300"></script>
 <script src="dc-gun.js?v=00b70300"></script>
 <script src="dc-specs.js?v=00b70300"></script>
-<script src="dc-crew.js?v=00b70300"></script>    <!-- the hangar crew figure and its walk loop -->   <!-- the glasses mesh, converted from the supplied 3D model -->
+<script src="dc-crew.js?v=00b70300"></script>
+<script src="dc-tuna.js?v=00b70300"></script>    <!-- the fish around the base -->    <!-- the hangar crew figure and its walk loop -->   <!-- the glasses mesh, converted from the supplied 3D model -->
 <script src="dc-octo.js?v=00b70300"></script>  <!-- the octopus mesh and its swim loop, converted from the game's own animated 3D model -->   <!-- the dart gun mesh, converted from the game's own 3D model -->   <!-- the submersible mesh, converted from the game's own 3D model -->
 <script>
 (function(){
@@ -1337,7 +1343,9 @@ function camHangar(){
     var R=new Int16Array(u8.buffer,0,nv*3), IX=new Uint16Array(u8.buffer,o1,nt*3), JW=new Uint8Array(u8.buffer,o2,nv*3), M=new Float32Array(u8.buffer,o3,cd.nf*cd.nj*12), B=new Float32Array(cd.nj*12), LO=new Float32Array(nv*3), nb=cd.nj*12, hat=[0,0];
     crew.P=new Float32Array(nv*3); crew.S=new Float32Array(nv*3); crew.I=new Uint32Array(IX); crew.K=new Float32Array(nt); crew.N=new Float32Array(nt*3); crew.C=new Float32Array(nt*3); crew.nt=nt;
     cd.parts.forEach(function(p){for(i=p[0];i<p[0]+p[1];i++)crew.K[i]=p[2]; if(p[3]===9)hat=[p[0],p[0]+p[1]];});
-    var HATS=[1.75,1.05,.6,.3], lastHat=-1;                                                    /* white, light, mid and dark hats */
+    var HATS=[1.75,1.05,.6,.3], lastHat=-1, HW=new Float32Array(nv), HP=cd.hp||[0,0,0], HJ=(cd.head||[])[0]||0;
+    for(i=0;i<nv;i++){var q0=JW[i*3+2]/255; HW[i]=((cd.head||[]).indexOf(JW[i*3])>=0?q0:0)+((cd.head||[]).indexOf(JW[i*3+1])>=0?1-q0:0);}   /* how much each point belongs to the head */
+    crew.look=-99; crew.shake=function(n,t){if(this.who){this.look=t; return 1;} return 0;};                                                    /* white, light, mid and dark hats */
     crew.tick=function(t){
       var P=this.P, w=this.who, i, j;
       if(t<this.last){w=this.who=null; this.next=-1;} this.last=t;                            /* the window was reopened: start afresh */
@@ -1357,16 +1365,23 @@ function camHangar(){
       var hx=2*v*(w.c[0]-w.p0[0])+2*u*(w.p1[0]-w.c[0]), hz=2*v*(w.c[1]-w.p0[1])+2*u*(w.p1[1]-w.c[1]), hl=Math.hypot(hx,hz)||1; hx/=hl; hz/=hl;
       var H=w.tall, f=((w.ph+u*w.len/(cd.stride*H))%1)*cd.nf, f0=Math.floor(f)%cd.nf, f1=(f0+1)%cd.nf, k=f-Math.floor(f);
       for(i=0;i<nb;i++)B[i]=M[f0*nb+i]+(M[f1*nb+i]-M[f0*nb+i])*k;                              /* the pose between two frames of the walk loop */
+      /* a tap on the camera: the head turns to the lens, holds the look, then turns back to the way they are going */
+      var lt=t-this.look, lw=lt<0||lt>4.2?0:lt<.45?lt/.45:lt<3.3?1:1-(lt-3.3)/.9, hb=HJ*12, yaw=0, pit=0, cyw=1, syw=0, cpt=1, spt=0; lw=lw*lw*(3-2*lw);
+      var hpx=B[hb]*HP[0]+B[hb+1]*HP[1]+B[hb+2]*HP[2]+B[hb+3], hpy=B[hb+4]*HP[0]+B[hb+5]*HP[1]+B[hb+6]*HP[2]+B[hb+7], hpz=B[hb+8]*HP[0]+B[hb+9]*HP[1]+B[hb+10]*HP[2]+B[hb+11];
+      if(lw>0){var cm=this.cam, wx=cm[0]-(px+(hpx*hz+hpz*hx)*H), wy=cm[1]-hpy*H, wz=cm[2]-(pz+(-hpx*hx+hpz*hz)*H), qx=wx*hz-wz*hx, qz=wx*hx+wz*hz;
+        yaw=Math.max(-1.3,Math.min(1.3,Math.atan2(qx,qz)))*lw; pit=Math.max(0,Math.min(.6,Math.atan2(wy,Math.hypot(qx,qz))))*lw; cyw=Math.cos(yaw); syw=Math.sin(yaw); cpt=Math.cos(pit); spt=Math.sin(pit);}
       for(i=0;i<nv;i++){
         var x=R[i*3], y=R[i*3+1], z=R[i*3+2], ja=JW[i*3]*12, jb=JW[i*3+1]*12, wa=JW[i*3+2]/255, wb=1-wa;
         var lx=wa*(B[ja]*x+B[ja+1]*y+B[ja+2]*z+B[ja+3])+wb*(B[jb]*x+B[jb+1]*y+B[jb+2]*z+B[jb+3]),
             ly=wa*(B[ja+4]*x+B[ja+5]*y+B[ja+6]*z+B[ja+7])+wb*(B[jb+4]*x+B[jb+5]*y+B[jb+6]*z+B[jb+7]),
             lz=wa*(B[ja+8]*x+B[ja+9]*y+B[ja+10]*z+B[ja+11])+wb*(B[jb+8]*x+B[jb+9]*y+B[jb+10]*z+B[jb+11]);
+        if(lw>0&&HW[i]>0){var vx=lx-hpx, vy=ly-hpy, vz=lz-hpz, ty2=vy*cpt+vz*spt, tz2=vz*cpt-vy*spt, tx2=vx*cyw+tz2*syw; tz2=-vx*syw+tz2*cyw; var hw=HW[i]; lx+=(tx2-vx)*hw; ly+=(ty2-vy)*hw; lz+=(tz2-vz)*hw;}
         P[i*3]=px+(lx*hz+lz*hx)*H; P[i*3+1]=ly*H; P[i*3+2]=pz+(-lx*hx+lz*hz)*H;
       }
     };
   })();}
   objs.push(crew);
+  crew.cam=[0,3.05,3.45];
   return {objs:objs,pos:[0,3.05,3.45],at:[0,1.8,-.4],pan:.11,amb:.34,dif:.72,sun:[.18,.93,.32],fogK:.03,fogC:.1,dry:1,crew:crew,
     bg:function(){return .04;},
     hud:['THALLAS CAM-04','SUB HANGAR · BAY 2','DPT 318.4 m','TMP 19.5 °C','HDG 004°']};
@@ -1379,18 +1394,56 @@ function camBuild(){
   objs=[camGrid(-11,11,-11,11,56,56,gh,function(x,z){return .3+.14*camNoise(x*2.3,z*2.3)+.06*camNoise(x*7,z*7);})];
   if(m.V){var bo=camFromModel(m,null,function(x,y,z){return [x,y,z];}); for(i=0;i<bo.K.length;i++)bo.K[i]=.38+.62*bo.K[i]; objs.push(bo);}   /* lifted a little so the dark lower storeys read through the water */
   for(i=0;i<22;i++){var an=r()*6.283, d=2.1+r()*5.5, rx=.12+r()*.45, x=Math.cos(an)*d, z=Math.sin(an)*d; objs.push(camBlob(x,gh(x,z)+rx*.25,z,rx*(1+r()*.6),rx*(.6+r()*.5),rx*(1+r()*.6),i*13+5,.42,.4));}
-  var fish={P:new Float32Array(9*9*3),I:new Uint32Array(9*9),K:new Float32Array(27),nt:27,N:new Float32Array(81),C:new Float32Array(81),S:new Float32Array(243),two:1,flat:.05,sw:[]};
-  for(i=0;i<81;i++)fish.I[i]=i;
-  for(i=0;i<9;i++)fish.sw.push({R:1.25+r()*1.5,y:by+.45+r()*1.1,w:(.16+r()*.14)*(r()<.5?1:-1),p:r()*6.283,s:.07+r()*.05,b:r()*6.283});
-  fish.tick=function(t){
-    for(var i=0;i<9;i++){var f=this.sw[i], a=f.p+t*f.w, x=Math.cos(a)*f.R, z=Math.sin(a)*f.R, y=f.y+Math.sin(t*.7+f.b)*.08, dx=-Math.sin(a)*Math.sign(f.w), dz=Math.cos(a)*Math.sign(f.w), s=f.s, wag=Math.sin(t*7+f.b)*.4, P=this.P, o=i*27;
-      function put(k,l,h){P[o+k*3]=x+dx*l*s; P[o+k*3+1]=y+h*s; P[o+k*3+2]=z+dz*l*s+dx*(l<-1?wag*s:0);}
-      put(0,1.2,0); put(1,0,.5); put(2,-1,0);  put(3,1.2,0); put(4,-1,0); put(5,0,-.5);  put(6,-1,0); put(7,-1.8,.45); put(8,-1.8,-.45);}
-  };
+  /* The fish: a simplified tuna model (credit in dc-tuna.js). Each one steers toward a point that
+     circles the base, so its path bends naturally. Shaking the camera calls fish over: they turn,
+     swim up to the lens, mill about in front of it, then steer back onto their circuits. */
+  var OX=-.42, OZ=-.56;                                        /* the circuits sit a little beyond the base, so the school stays in front of the lens */
+  var td=window.DC_MESH&&DC_MESH.tuna, NFISH=7, fish={P:new Float32Array(3),I:new Uint32Array(3),K:new Float32Array(1),nt:0,N:new Float32Array(3),C:new Float32Array(3),S:new Float32Array(3),tick:function(){},list:[]};
+  if(td){(function(){
+    var bin=atob(td.b), u8=new Uint8Array(bin.length), i, k; for(i=0;i<bin.length;i++)u8[i]=bin.charCodeAt(i);
+    var nv=td.nv, nt=td.nt, R=new Int16Array(u8.buffer,0,nv*3), IX=new Uint16Array(u8.buffer,nv*6,nt*3), TK=new Float32Array(nt);
+    td.parts.forEach(function(p){for(i=p[0];i<p[0]+p[1];i++){var cy=(R[IX[i*3]*3+1]+R[IX[i*3+1]*3+1]+R[IX[i*3+2]*3+1])/3/td.q; TK[i]=.5*(.45+.75*p[2])+.5*(cy>.08?.55:cy>-.06?1.05:1.5);}});   /* dark back, silver flank, pale belly */
+    fish.P=new Float32Array(NFISH*nv*3); fish.S=new Float32Array(NFISH*nv*3); fish.I=new Uint32Array(NFISH*nt*3); fish.K=new Float32Array(NFISH*nt); fish.N=new Float32Array(NFISH*nt*3); fish.C=new Float32Array(NFISH*nt*3); fish.nt=NFISH*nt; fish.two=1;
+    for(k=0;k<NFISH;k++){for(i=0;i<nt*3;i++)fish.I[k*nt*3+i]=IX[i]+k*nv; for(i=0;i<nt;i++)fish.K[k*nt+i]=TK[i];
+      var a=r()*6.283, RR=1.05+r()*.6, w=(.15+r()*.1)*(k%2?1:-1), y=by+.45+r()*1.0;
+      fish.list.push({R:RR,y:y,w:w,a:a,len:.36+r()*.2,x:OX+Math.cos(a)*RR,yy:y,z:OZ+Math.sin(a)*RR,dx:-Math.sin(a)*Math.sign(w),dy:0,dz:Math.cos(a)*Math.sign(w),sp:.3,ph:r()*6.283,b:r()*6.283,call:-1,tx:0,ty:0,tz:0,hop:0});}
+    fish.last=0;
+    fish.shake=function(n,t){                                  /* one curious fish for a single shake, the whole school for three */
+      var L=this.list, i, best=null, bd=1e9, c=this.cam;
+      if(n>=3){var lead=Math.floor(Math.random()*L.length); for(i=0;i<L.length;i++){L[i].call=t+6.5+Math.random()*2.5; L[i].hop=0; L[i].near=i===lead;} return 2;}   /* one comes right up to the glass, the rest hang back a little */
+      for(i=0;i<L.length;i++){var f=L[i], d=Math.hypot(f.x-c[0],f.yy-c[1],f.z-c[2]); if(f.call<t&&d<bd){bd=d; best=f;}}
+      if(best){best.call=t+6+Math.random()*2; best.hop=0; best.near=1;} return 1;
+    };
+    fish.tick=function(t){
+      var dt=Math.min(.2,Math.max(0,t-this.last)), L=this.list, P=this.P, c=this.cam, at=this.at, k, i; this.last=t;
+      var fx=at[0]-c[0], fy=at[1]-c[1], fz=at[2]-c[2], fl=Math.hypot(fx,fy,fz); fx/=fl; fy/=fl; fz/=fl;
+      for(k=0;k<L.length;k++){
+        var f=L[k], tx, ty, tz, want, turn;
+        f.a+=f.w*dt;
+        if(f.call>t){                                          /* called to the lens */
+          if(t>=f.hop){f.hop=t+1.2+Math.random()*1.3; var nr=f.near, ox=(Math.random()-.5)*(nr?.5:2.2), oy=(Math.random()-.5)*(nr?.3:.8), od=nr?.5+Math.random()*.2:.85+Math.random()*.6; f.tx=c[0]+fx*od-fz*ox; f.ty=c[1]+fy*od+oy; f.tz=c[2]+fz*od+fx*ox;}
+          tx=f.tx; ty=f.ty; tz=f.tz; turn=3.4;
+        }else{var la=f.a+.45*Math.sign(f.w); tx=OX+Math.cos(la)*f.R; ty=f.y+Math.sin(t*.5+f.b)*.12; tz=OZ+Math.sin(la)*f.R; turn=1.7;}
+        var ex=tx-f.x, ey=ty-f.yy, ez=tz-f.z, ed=Math.hypot(ex,ey,ez)||1;
+        want=f.call>t?Math.min(1.5,.35+ed*1.1):Math.min(1.1,Math.abs(f.w)*f.R*(.7+ed*.9));          /* hurry when far from where it wants to be */
+        f.sp+=(want-f.sp)*Math.min(1,dt*2.5);
+        ex/=ed; ey/=ed; ez/=ed;
+        var m=Math.min(1,turn*dt); f.dx+=(ex-f.dx)*m; f.dy+=(ey-f.dy)*m; f.dz+=(ez-f.dz)*m; var dl=Math.hypot(f.dx,f.dy,f.dz)||1; f.dx/=dl; f.dy/=dl; f.dz/=dl;   /* turn a bit at a time, never snap */
+        f.x+=f.dx*f.sp*dt; f.yy+=f.dy*f.sp*dt; f.z+=f.dz*f.sp*dt; f.ph+=dt*(5+f.sp*9);
+        var rx=f.dz, rz=-f.dx, rl=Math.hypot(rx,rz)||1; rx/=rl; rz/=rl;                               /* right = up x forward */
+        var ux=f.dy*rz, uy=f.dz*rx-f.dx*rz, uz=-f.dy*rx, o=k*nv*3, sz=f.len;
+        for(i=0;i<nv;i++){
+          var lx=R[i*3]/td.q, ly=R[i*3+1]/td.q, lz=R[i*3+2]/td.q, tail=.5-lz; lx+=Math.sin(f.ph-lz*5.5)*.11*tail*tail;                  /* the body waves, most at the tail */
+          P[o+i*3]=f.x+(rx*lx+ux*ly+f.dx*lz)*sz; P[o+i*3+1]=f.yy+(uy*ly+f.dy*lz)*sz; P[o+i*3+2]=f.z+(rz*lx+uz*ly+f.dz*lz)*sz;
+        }
+      }
+    };
+  })();}
   objs.push(fish);
   sc.base={objs:objs,pos:[.92,by+1.02,1.22],at:[0,by+.56,0],pan:.22,amb:.3,dif:.85,sun:[.26,.9,.34],fogK:.2,fogC:.11,shafts:1,
     bg:function(x,y){return .09+.2*(1-y/CAMH);},
     hud:['THALLAS CAM-01','AQUARIUS BASE · EXTERIOR','DPT 318.4 m','TMP  6.3 °C','HDG 214°']};
+  fish.cam=sc.base.pos; fish.at=sc.base.at; sc.base.fish=fish;
   /* ---- camera 7: the cave at site 1 ---- */
   function fh(x,z){return (camNoise(x*1.3+20,z*1.3)-.5)*.22+(camNoise(x*4,z*4+7)-.5)*.05;}
   var nu=26, nv=46, P=new Float32Array((nu+1)*(nv+1)*3), I=new Uint32Array(nu*nv*6), K=new Float32Array(nu*nv*2), n=0, t=0, u, v;
@@ -1419,6 +1472,7 @@ function camDraw(sc,t,buf){
   var pan=Math.sin(t*.18)*sc.pan, px=sc.pos[0], py=sc.pos[1]+Math.sin(t*.5)*.008, pz=sc.pos[2];
   var fx=sc.at[0]-px, fy=sc.at[1]-py, fz=sc.at[2]-pz, c=Math.cos(pan), s=Math.sin(pan), l; l=fx*c-fz*s; fz=fx*s+fz*c; fx=l;
   l=Math.hypot(fx,fy,fz); fx/=l; fy/=l; fz/=l;
+  if(sc.jx||sc.jy){var qx=-fz, qz=fx, ql=Math.hypot(qx,qz); qx/=ql; qz/=ql; fx+=qx*sc.jx; fz+=qz*sc.jx; fy+=sc.jy; l=Math.hypot(fx,fy,fz); fx/=l; fy/=l; fz/=l;}   /* a knock on the housing swings the aim */
   var rx=-fz, rz=fx, rl=Math.hypot(rx,rz); rx/=rl; rz/=rl;                 /* right = forward x up */
   var ux=-rz*fy, uy=rz*fx-rx*fz, uz=rx*fy;                                  /* up = right x forward */
   for(k=0;k<sc.objs.length;k++){
@@ -1440,6 +1494,7 @@ function camDraw(sc,t,buf){
       }else{nx=N[i*3]; ny=N[i*3+1]; nz=N[i*3+2]; mx=C[i*3]; my=C[i*3+1]; mz=C[i*3+2];}
       var vx=px-mx, vy=py-my, vz=pz-mz, facing=nx*vx+ny*vy+nz*vz;
       if(!o.two&&facing<=0)continue;
+      if(facing<0){nx=-nx; ny=-ny; nz=-nz; facing=-facing;}       /* thin, two-sided things are lit on whichever side faces the lens */
       var sh;
       if(o.flat!=null)sh=o.flat;
       else if(sc.lamp){var dl=Math.sqrt(vx*vx+vy*vy+vz*vz); sh=K[i]*(sc.amb+sc.dif*Math.max(0,facing/dl)/(1+sc.att*dl*dl));}
@@ -1461,7 +1516,7 @@ function camDraw(sc,t,buf){
 function camFeed(){
   var W=CAMW, H=CAMH, n=W*H, body=document.createElement('div'); body.className='stack';
   body.innerHTML='<h3>Live camera feed</h3>'+
-    '<div class="cam-screen"><canvas width="'+W+'" height="'+H+'" role="img" aria-label="Live camera feed"></canvas>'+
+    '<div class="cam-screen" role="button" tabindex="0" title="Tap to shake the camera"><canvas width="'+W+'" height="'+H+'" role="img" aria-label="Live camera feed"></canvas>'+
       '<span class="hud tl"></span><span class="hud tr"><b class="rec" aria-hidden="true"></b>REC <i></i></span><span class="hud bl"></span><span class="hud br"></span>'+
       '<span class="cam-sw" hidden>Switching feed</span></div>'+
     '<div class="cam-row cam-tabs" role="group" aria-label="Camera"><button type="button" class="mini" data-cam="base" aria-pressed="true">Base View</button>'+
@@ -1473,10 +1528,11 @@ function camFeed(){
   for(i=0;i<n;i++){var dx=(i%W)-W/2+.5, dy=((i/W)|0)-H/2+.5, q=Math.sqrt(dx*dx+dy*dy)/126; mask[i]=q>=1?0:q>.965?(1-q)/.035*.5:1-.6*q*q*q;}   /* the lens circle, darker toward its rim */
   for(i=0;i<70;i++)snow.push([r()*W,r()*H,.2+r()*.6,r()*6.283,r()<.25?2:1]);
   var NOTE={base:'Camera 1 is mounted above the seabed and sweeps slowly across the Aquarius Research Base.',site:'Site 1 has reported recent cephalopod activity.',hangar:'The submersible hangs ready in Bay 2 while the crew work the hangar floor.'};
-  function labels(){var h=camScenes[view].hud; hud.tl.innerHTML=h[0]+'<br>'+h[1]; hud.bl.innerHTML=h[2]+'<br>'+h[3]; hud.br.textContent=h[4]; cv.setAttribute('aria-label',NOTE[view]); note.textContent=NOTE[view];}
+  var HINT=' Tap the picture to shake the camera.';
+  function labels(){var h=camScenes[view].hud; hud.tl.innerHTML=h[0]+'<br>'+h[1]; hud.bl.innerHTML=h[2]+'<br>'+h[3]; hud.br.textContent=h[4]; cv.setAttribute('aria-label',NOTE[view]); note.textContent=NOTE[view]+(still?'':HINT);}
   /* The visitor at site 1: every 8 to 13 seconds a dark shape crosses the lens, from a random side,
      at a random speed and distance, and sheds a random amount of ink that spreads and fades. */
-  var ink=new Float32Array(n), puffs=[], ev=null, nextEv=-1, inkT=0;
+  var ink=new Float32Array(n), puffs=[], ev=null, nextEv=-1, inkT=0, blot=-99, blotReady=0, shakeE=0, taps=[], curT=0;
   function inkStep(t){
     var dt=Math.min(.25,Math.max(0,t-inkT)), i, j, x, y, k; inkT=t; ink.fill(0);
     if(nextEv<0)nextEv=t+3+Math.random()*2;                          /* the first pass comes sooner, so the view is not empty for long */
@@ -1500,6 +1556,19 @@ function camFeed(){
         d:.3+Math.random()*.35+ev.amt*.25,life:3.5+ev.amt*4+Math.random()*2.5,age:0,vx:ex/dt*.012+(Math.random()-.5)*3,vy:ey/dt*.012+(Math.random()-.5)*3-1,seed:Math.random()*50});}
       ev.px=cx; ev.py=cy; if(u>=1)ev=null;
     }
+    /* the big blot: three knocks bring a cloud of ink over the middle of the lens; it clears from its rim inward, and what is left hanging in the water is a rough X */
+    var bt=t-blot;
+    if(bt>=0&&bt<9.5){
+      var grow=Math.min(1,bt/.6), R=bt<1.7?82*(1-Math.pow(1-grow,3)):Math.max(0,82*(1-(bt-1.7)/2.8)), xf=bt<.9?0:bt<6.6?Math.min(1,(bt-.9)/.5):Math.max(0,1-(bt-6.6)/2.9), S2=.7071;
+      for(y=0;y<H;y++)for(x=0;x<W;x++){
+        var bx=x-W/2+.5, by2=y-H/2+.5, nz=camNoise(x*.07+3,y*.07+bt*.15), d2=Math.hypot(bx,by2*1.05)+16*(nz-.5), den=R>0?Math.max(0,Math.min(1,(R-d2)/9))*.97:0;
+        if(xf>0){var uu=(bx+by2)*S2, vv=(bx-by2)*S2, w1=vv+6*Math.sin(uu*.06+1.2)+9*(camNoise(x*.11,y*.11+7)-.5), w2=uu-5*Math.sin(vv*.07+.4)+9*(camNoise(x*.11+9,y*.11)-.5),
+            t1=Math.abs(uu)<66?(11-7*Math.pow(Math.abs(uu)/66,1.5)):0, t2=Math.abs(vv)<58?(10-7*Math.pow(Math.abs(vv)/58,1.5)):0,
+            xd=Math.max(t1>0?Math.max(0,Math.min(1,(t1-Math.abs(w1))/3.5)):0,t2>0?Math.max(0,Math.min(1,(t2-Math.abs(w2))/3.5)):0)*xf*(.75+.4*nz);
+          if(xd>den)den=xd;}
+        if(den>0)ink[y*W+x]+=den;
+      }
+    }
     for(i=puffs.length-1;i>=0;i--){
       var p=puffs[i]; p.age+=dt; if(p.age>=p.life){puffs.splice(i,1); continue;}
       p.x+=p.vx*dt; p.y+=p.vy*dt; p.vx*=.93; p.vy=p.vy*.93-.02;
@@ -1510,14 +1579,17 @@ function camFeed(){
   }
   function frame(now){
     var t=(now-t0)/1000, sc=camScenes[view], z=buf.z, c=buf.c, x, y, v, j, k, switching=now<swUntil;
+    curT=t; shakeE*=.72; if(shakeE<.02)shakeE=0;
+    sc.jx=(Math.random()-.5)*.34*shakeE; sc.jy=(Math.random()-.5)*.26*shakeE;
     if(!switching)camDraw(sc,t,buf);
+    var grain=.045*(1+5*shakeE);
     for(j=0;j<n;j++){
       x=j%W; y=(j/W)|0;
       if(switching)v=Math.random()*.55*(.4+.6*Math.random());
       else{
         if(z[j]>=1e9)v=sc.bg(x,y,t); else{k=Math.exp(-z[j]*sc.fogK); v=c[j]*k+sc.fogC*(1-k);}
         if(sc.shafts){k=Math.sin((x+y*.42)*.06+Math.sin(t*.23)*1.5); if(k>.55)v+=(k-.55)*.16*(1-y/H*.7);}        /* light slanting down from the surface */
-        v+=(Math.random()-.5)*.045;                                                                                  /* sensor grain */
+        v+=(Math.random()-.5)*grain;                                                                                 /* sensor grain, worse while the camera is knocked */
       }
       c[j]=v;
     }
@@ -1548,9 +1620,24 @@ function camFeed(){
   body.querySelector('.cam-tabs').addEventListener('click',function(e){
     var b=e.target.closest('[data-cam]'); if(!b||b.getAttribute('data-cam')===view)return;
     view=b.getAttribute('data-cam'); [].forEach.call(body.querySelectorAll('[data-cam]'),function(x){x.setAttribute('aria-pressed',x===b?'true':'false');});
-    swUntil=performance.now()+(still?0:450); loop.done=false; labels(); puffs.length=0; ev=null; nextEv=-1;
+    swUntil=performance.now()+(still?0:450); loop.done=false; labels(); puffs.length=0; ev=null; nextEv=-1; taps=[]; blot=-99;
   });
-  window.__cam={frame:frame,set:function(v){view=v; labels();},scenes:camScenes,crew:function(){var c=camScenes.hangar.crew, w=c.who; return {who:w&&{t0:w.t0,dur:w.dur,len:w.len,x0:w.p0[0],x1:w.p1[0],tall:w.tall,hat:w.hat},next:c.next,sides:c.log.join(' '),t:(performance.now()-t0)/1000};},obj:function(){return camScenes.hangar.crew;},log:function(){return {ev:ev&&{dur:ev.dur,amt:ev.amt,s0:ev.s0,s1:ev.s1,x0:ev.x0,y0:ev.y0,x1:ev.x1,y1:ev.y1},next:nextEv,puffs:puffs.length};}};
+  /* a tap or click on the picture knocks the camera; knocks close together add up */
+  var screen=body.querySelector('.cam-screen');
+  function knock(){
+    if(still||performance.now()<swUntil)return;
+    var t=curT, sc=camScenes[view], nk; shakeE=Math.min(1.6,shakeE+1);
+    screen.classList.remove('shake'); void screen.offsetWidth; screen.classList.add('shake');
+    taps=taps.filter(function(x){return t-x<4.5;}); taps.push(t); nk=taps.length;
+    if(view==='base'&&sc.fish&&sc.fish.shake){if(sc.fish.shake(nk,t)===2){taps=[]; note.textContent='The school has noticed the camera.';} else note.textContent='Something out there heard that.';}
+    else if(view==='hangar'){if(sc.crew.shake&&sc.crew.shake(nk,t))note.textContent='They heard that.';}
+    else if(view==='site'){
+      if(nk>=3){taps=[]; if(t>=blotReady){blot=t; blotReady=t+45; nextEv=Math.max(nextEv,t+11); note.textContent='Something answered.';} else note.textContent='The water is still settling. Try again in '+Math.ceil(blotReady-t)+' seconds.';}
+    }
+  }
+  screen.addEventListener('click',knock);
+  screen.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault(); knock();}});
+  window.__cam={knock:knock,fishes:function(){var f=camScenes.base.fish, c=f.cam; return f.list.map(function(q){return {d:Math.hypot(q.x-c[0],q.yy-c[1],q.z-c[2]),call:q.call>curT,sp:q.sp};});},state:function(){return {t:curT,blot:blot,ready:blotReady,look:camScenes.hangar.crew.look,shake:shakeE};},frame:frame,set:function(v){view=v; labels();},scenes:camScenes,crew:function(){var c=camScenes.hangar.crew, w=c.who; return {who:w&&{t0:w.t0,dur:w.dur,len:w.len,x0:w.p0[0],x1:w.p1[0],tall:w.tall,hat:w.hat},next:c.next,sides:c.log.join(' '),t:(performance.now()-t0)/1000};},obj:function(){return camScenes.hangar.crew;},log:function(){return {ev:ev&&{dur:ev.dur,amt:ev.amt,s0:ev.s0,s1:ev.s1,x0:ev.x0,y0:ev.y0,x1:ev.x1,y1:ev.y1},next:nextEv,puffs:puffs.length};}};
 }
 $('livecam').addEventListener('click',camFeed);
 [].forEach.call(document.querySelectorAll('[data-model]'),function(b){
