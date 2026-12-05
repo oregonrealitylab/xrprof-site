@@ -1345,31 +1345,38 @@ function camHangar(){
     cd.parts.forEach(function(p){for(i=p[0];i<p[0]+p[1];i++)crew.K[i]=p[2]; if(p[3]===9)hat=[p[0],p[0]+p[1]];});
     var HATS=[1.75,1.05,.6,.3], lastHat=-1, HW=new Float32Array(nv), HP=cd.hp||[0,0,0], HJ=(cd.head||[])[0]||0;
     for(i=0;i<nv;i++){var q0=JW[i*3+2]/255; HW[i]=((cd.head||[]).indexOf(JW[i*3])>=0?q0:0)+((cd.head||[]).indexOf(JW[i*3+1])>=0?1-q0:0);}   /* how much each point belongs to the head */
-    crew.look=-99; crew.shake=function(n,t){if(this.who){this.look=t; return 1;} return 0;};                                                    /* white, light, mid and dark hats */
+    crew.look=-99; crew.shake=function(n,t){if(this.who&&t-this.look>5){this.look=t; return 1;} return this.who?1:0;};                                                    /* white, light, mid and dark hats */
     crew.tick=function(t){
       var P=this.P, w=this.who, i, j;
       if(t<this.last){w=this.who=null; this.next=-1;} this.last=t;                            /* the window was reopened: start afresh */
       if(this.next<0)this.next=t+2+Math.random()*2;
-      if(w&&t-w.t0>=w.dur){w=this.who=null; this.next=t+8+Math.random()*5;}                   /* the wait for the next person starts only once this one has left the picture */
+      var dt=Math.min(.25,Math.max(0,t-(this.lt||t))); this.lt=t;
+      var lt=t-this.look, st=lt<0||lt>4.6?0:lt<.6?lt/.6:lt<3.8?1:1-(lt-3.8)/.8; st=st*st*(3-2*st);            /* 1 while they stand and look */
+      if(w){w.el+=dt*(1-st);}
+      if(w&&w.el>=w.dur){w=this.who=null; this.next=t+8+Math.random()*5;}                   /* the wait for the next person starts only once this one has left the picture */
       if(!w&&t>=this.next){
         var side=this.prev?-this.prev:(Math.random()<.5?-1:1), far=Math.random()<.28; this.prev=side;       /* never from the side the last person came from */
         var p0=[side*7.25,2.95+Math.random()*.9], p1=[-side*7.25,2.95+Math.random()*.9], W=[(Math.random()-.5)*3.4,far?-1.7-Math.random()*.9:-.7+Math.random()*2.3];
         if(Math.random()<.2)p1=[side*7.25,p0[1]+(Math.random()<.5?-.5:.5)];                  /* now and then someone turns back the way they came */
         var c=[2*W[0]-(p0[0]+p1[0])/2,2*W[1]-(p0[1]+p1[1])/2], len=Math.hypot(W[0]-p0[0],W[1]-p0[1])+Math.hypot(p1[0]-W[0],p1[1]-W[1]), tall=1.3+Math.random()*.22, h;
         do{h=Math.floor(Math.random()*HATS.length);}while(h===lastHat); lastHat=h; for(i=hat[0];i<hat[1];i++)this.K[i]=HATS[h];
-        w=this.who={t0:t,p0:p0,p1:p1,c:c,len:len,dur:len/((.78+Math.random()*.4)*tall),ph:Math.random(),tall:tall,side:side,hat:h};
+        w=this.who={el:0,t0:t,p0:p0,p1:p1,c:c,len:len,dur:len/((.78+Math.random()*.4)*tall),ph:Math.random(),tall:tall,side:side,hat:h};
         this.log.push((side<0?'left':'right')+'/hat'+h); this.next=1e9;
       }
       if(!w){P.fill(0); for(i=1;i<nv*3;i+=3)P[i]=-60; return;}
-      var u=(t-w.t0)/w.dur, v=1-u, px=v*v*w.p0[0]+2*u*v*w.c[0]+u*u*w.p1[0], pz=v*v*w.p0[1]+2*u*v*w.c[1]+u*u*w.p1[1];
+      if(w.el===undefined)w.el=0;
+      var u=w.el/w.dur, v=1-u, px=v*v*w.p0[0]+2*u*v*w.c[0]+u*u*w.p1[0], pz=v*v*w.p0[1]+2*u*v*w.c[1]+u*u*w.p1[1];
       var hx=2*v*(w.c[0]-w.p0[0])+2*u*(w.p1[0]-w.c[0]), hz=2*v*(w.c[1]-w.p0[1])+2*u*(w.p1[1]-w.c[1]), hl=Math.hypot(hx,hz)||1; hx/=hl; hz/=hl;
       var H=w.tall, f=((w.ph+u*w.len/(cd.stride*H))%1)*cd.nf, f0=Math.floor(f)%cd.nf, f1=(f0+1)%cd.nf, k=f-Math.floor(f);
       for(i=0;i<nb;i++)B[i]=M[f0*nb+i]+(M[f1*nb+i]-M[f0*nb+i])*k;                              /* the pose between two frames of the walk loop */
-      /* a tap on the camera: the head turns to the lens, holds the look, then turns back to the way they are going */
-      var lt=t-this.look, lw=lt<0||lt>4.2?0:lt<.45?lt/.45:lt<3.3?1:1-(lt-3.3)/.9, hb=HJ*12, yaw=0, pit=0, cyw=1, syw=0, cpt=1, spt=0; lw=lw*lw*(3-2*lw);
+      /* a tap on the camera: they come to a stop, turn part way toward the lens and look up at it, then after a beat walk on.
+         Standing is the walk pose averaged with the opposite half of the stride, which brings feet and arms together. */
+      if(st>0){var g=(f+cd.nf/2)%cd.nf, g0=Math.floor(g)%cd.nf, g1=(g0+1)%cd.nf, gk=g-Math.floor(g), sh=st*.5; for(i=0;i<nb;i++)B[i]+=((M[g0*nb+i]+(M[g1*nb+i]-M[g0*nb+i])*gk)-B[i])*sh;
+        var cm0=this.cam, bx=cm0[0]-px, bz=cm0[2]-pz, ba=Math.max(-.85,Math.min(.85,.5*Math.atan2(bx*hz-bz*hx,bx*hx+bz*hz)))*st, bc=Math.cos(ba), bs=Math.sin(ba), nhx=hx*bc+hz*bs; hz=hz*bc-hx*bs; hx=nhx;}
+      var lw=lt<.3||lt>3.9?0:lt<.9?(lt-.3)/.6:lt<3.2?1:1-(lt-3.2)/.7, hb=HJ*12, yaw=0, pit=0, cyw=1, syw=0, cpt=1, spt=0; lw=lw*lw*(3-2*lw);
       var hpx=B[hb]*HP[0]+B[hb+1]*HP[1]+B[hb+2]*HP[2]+B[hb+3], hpy=B[hb+4]*HP[0]+B[hb+5]*HP[1]+B[hb+6]*HP[2]+B[hb+7], hpz=B[hb+8]*HP[0]+B[hb+9]*HP[1]+B[hb+10]*HP[2]+B[hb+11];
       if(lw>0){var cm=this.cam, wx=cm[0]-(px+(hpx*hz+hpz*hx)*H), wy=cm[1]-hpy*H, wz=cm[2]-(pz+(-hpx*hx+hpz*hz)*H), qx=wx*hz-wz*hx, qz=wx*hx+wz*hz;
-        yaw=Math.max(-1.3,Math.min(1.3,Math.atan2(qx,qz)))*lw; pit=Math.max(0,Math.min(.6,Math.atan2(wy,Math.hypot(qx,qz))))*lw; cyw=Math.cos(yaw); syw=Math.sin(yaw); cpt=Math.cos(pit); spt=Math.sin(pit);}
+        yaw=Math.max(-1.2,Math.min(1.2,Math.atan2(qx,qz)))*lw; pit=Math.max(0,Math.min(.7,Math.atan2(wy,Math.hypot(qx,qz))))*lw; cyw=Math.cos(yaw); syw=Math.sin(yaw); cpt=Math.cos(pit); spt=Math.sin(pit);}
       for(i=0;i<nv;i++){
         var x=R[i*3], y=R[i*3+1], z=R[i*3+2], ja=JW[i*3]*12, jb=JW[i*3+1]*12, wa=JW[i*3+2]/255, wb=1-wa;
         var lx=wa*(B[ja]*x+B[ja+1]*y+B[ja+2]*z+B[ja+3])+wb*(B[jb]*x+B[jb+1]*y+B[jb+2]*z+B[jb+3]),
@@ -1394,11 +1401,12 @@ function camBuild(){
   objs=[camGrid(-11,11,-11,11,56,56,gh,function(x,z){return .3+.14*camNoise(x*2.3,z*2.3)+.06*camNoise(x*7,z*7);})];
   if(m.V){var bo=camFromModel(m,null,function(x,y,z){return [x,y,z];}); for(i=0;i<bo.K.length;i++)bo.K[i]=.38+.62*bo.K[i]; objs.push(bo);}   /* lifted a little so the dark lower storeys read through the water */
   for(i=0;i<22;i++){var an=r()*6.283, d=2.1+r()*5.5, rx=.12+r()*.45, x=Math.cos(an)*d, z=Math.sin(an)*d; objs.push(camBlob(x,gh(x,z)+rx*.25,z,rx*(1+r()*.6),rx*(.6+r()*.5),rx*(1+r()*.6),i*13+5,.42,.4));}
-  /* The fish: a simplified tuna model (credit in dc-tuna.js). Each one steers toward a point that
-     circles the base, so its path bends naturally. Shaking the camera calls fish over: they turn,
-     swim up to the lens, mill about in front of it, then steer back onto their circuits. */
+  /* The fish: one tuna (credit in dc-tuna.js), true to scale beside buildings the size of towers, so it is a
+     speck out by the base. It steers toward a point that circles the base, so its path bends naturally.
+     Shaking the camera calls it over: it turns, swims up to the lens growing all the way, noses about in
+     front of the glass, then steers back onto its circuit. */
   var OX=-.42, OZ=-.56;                                        /* the circuits sit a little beyond the base, so the school stays in front of the lens */
-  var td=window.DC_MESH&&DC_MESH.tuna, NFISH=7, fish={P:new Float32Array(3),I:new Uint32Array(3),K:new Float32Array(1),nt:0,N:new Float32Array(3),C:new Float32Array(3),S:new Float32Array(3),tick:function(){},list:[]};
+  var td=window.DC_MESH&&DC_MESH.tuna, NFISH=1, fish={P:new Float32Array(3),I:new Uint32Array(3),K:new Float32Array(1),nt:0,N:new Float32Array(3),C:new Float32Array(3),S:new Float32Array(3),tick:function(){},list:[]};
   if(td){(function(){
     var bin=atob(td.b), u8=new Uint8Array(bin.length), i, k; for(i=0;i<bin.length;i++)u8[i]=bin.charCodeAt(i);
     var nv=td.nv, nt=td.nt, R=new Int16Array(u8.buffer,0,nv*3), IX=new Uint16Array(u8.buffer,nv*6,nt*3), TK=new Float32Array(nt);
@@ -1406,13 +1414,11 @@ function camBuild(){
     fish.P=new Float32Array(NFISH*nv*3); fish.S=new Float32Array(NFISH*nv*3); fish.I=new Uint32Array(NFISH*nt*3); fish.K=new Float32Array(NFISH*nt); fish.N=new Float32Array(NFISH*nt*3); fish.C=new Float32Array(NFISH*nt*3); fish.nt=NFISH*nt; fish.two=1;
     for(k=0;k<NFISH;k++){for(i=0;i<nt*3;i++)fish.I[k*nt*3+i]=IX[i]+k*nv; for(i=0;i<nt;i++)fish.K[k*nt+i]=TK[i];
       var a=r()*6.283, RR=1.05+r()*.6, w=(.15+r()*.1)*(k%2?1:-1), y=by+.45+r()*1.0;
-      fish.list.push({R:RR,y:y,w:w,a:a,len:.36+r()*.2,x:OX+Math.cos(a)*RR,yy:y,z:OZ+Math.sin(a)*RR,dx:-Math.sin(a)*Math.sign(w),dy:0,dz:Math.cos(a)*Math.sign(w),sp:.3,ph:r()*6.283,b:r()*6.283,call:-1,tx:0,ty:0,tz:0,hop:0});}
+      fish.list.push({R:RR,y:y,w:w,a:a,len:.062,x:OX+Math.cos(a)*RR,yy:y,z:OZ+Math.sin(a)*RR,dx:-Math.sin(a)*Math.sign(w),dy:0,dz:Math.cos(a)*Math.sign(w),sp:.3,ph:r()*6.283,b:r()*6.283,call:-1,tx:0,ty:0,tz:0,hop:0});}
     fish.last=0;
-    fish.shake=function(n,t){                                  /* one curious fish for a single shake, the whole school for three */
-      var L=this.list, i, best=null, bd=1e9, c=this.cam;
-      if(n>=3){var lead=Math.floor(Math.random()*L.length); for(i=0;i<L.length;i++){L[i].call=t+6.5+Math.random()*2.5; L[i].hop=0; L[i].near=i===lead;} return 2;}   /* one comes right up to the glass, the rest hang back a little */
-      for(i=0;i<L.length;i++){var f=L[i], d=Math.hypot(f.x-c[0],f.yy-c[1],f.z-c[2]); if(f.call<t&&d<bd){bd=d; best=f;}}
-      if(best){best.call=t+6+Math.random()*2; best.hop=0; best.near=1;} return 1;
+    fish.shake=function(n,t){                                  /* three knocks and the tuna comes over to see what the noise is */
+      var f=this.list[0]; if(f.call>t)return 2;
+      if(n>=3){f.call=t+10+Math.random()*2; f.hop=0; return 2;} return 1;
     };
     fish.tick=function(t){
       var dt=Math.min(.2,Math.max(0,t-this.last)), L=this.list, P=this.P, c=this.cam, at=this.at, k, i; this.last=t;
@@ -1421,15 +1427,15 @@ function camBuild(){
         var f=L[k], tx, ty, tz, want, turn;
         f.a+=f.w*dt;
         if(f.call>t){                                          /* called to the lens */
-          if(t>=f.hop){f.hop=t+1.2+Math.random()*1.3; var nr=f.near, ox=(Math.random()-.5)*(nr?.5:2.2), oy=(Math.random()-.5)*(nr?.3:.8), od=nr?.5+Math.random()*.2:.85+Math.random()*.6; f.tx=c[0]+fx*od-fz*ox; f.ty=c[1]+fy*od+oy; f.tz=c[2]+fz*od+fx*ox;}
+          if(t>=f.hop){f.hop=t+(Math.hypot(f.x-c[0],f.yy-c[1],f.z-c[2])>.4?9:1.1+Math.random()*1.2); var ox=(Math.random()-.5)*.13, oy=(Math.random()-.5)*.07, od=.085+Math.random()*.07; f.tx=c[0]+fx*od-fz*ox; f.ty=c[1]+fy*od+oy; f.tz=c[2]+fz*od+fx*ox;}
           tx=f.tx; ty=f.ty; tz=f.tz; turn=3.4;
         }else{var la=f.a+.45*Math.sign(f.w); tx=OX+Math.cos(la)*f.R; ty=f.y+Math.sin(t*.5+f.b)*.12; tz=OZ+Math.sin(la)*f.R; turn=1.7;}
         var ex=tx-f.x, ey=ty-f.yy, ez=tz-f.z, ed=Math.hypot(ex,ey,ez)||1;
-        want=f.call>t?Math.min(1.5,.35+ed*1.1):Math.min(1.1,Math.abs(f.w)*f.R*(.7+ed*.9));          /* hurry when far from where it wants to be */
+        want=f.call>t?Math.min(.95,.05+ed*.75):Math.min(1.1,Math.abs(f.w)*f.R*(.7+ed*.9));          /* hurry when far from where it wants to be */
         f.sp+=(want-f.sp)*Math.min(1,dt*2.5);
         ex/=ed; ey/=ed; ez/=ed;
         var m=Math.min(1,turn*dt); f.dx+=(ex-f.dx)*m; f.dy+=(ey-f.dy)*m; f.dz+=(ez-f.dz)*m; var dl=Math.hypot(f.dx,f.dy,f.dz)||1; f.dx/=dl; f.dy/=dl; f.dz/=dl;   /* turn a bit at a time, never snap */
-        f.x+=f.dx*f.sp*dt; f.yy+=f.dy*f.sp*dt; f.z+=f.dz*f.sp*dt; f.ph+=dt*(5+f.sp*9);
+        f.x+=f.dx*f.sp*dt; f.yy+=f.dy*f.sp*dt; f.z+=f.dz*f.sp*dt; f.ph+=dt*(5+Math.min(1,f.sp*3)*8);
         var rx=f.dz, rz=-f.dx, rl=Math.hypot(rx,rz)||1; rx/=rl; rz/=rl;                               /* right = up x forward */
         var ux=f.dy*rz, uy=f.dz*rx-f.dx*rz, uz=-f.dy*rx, o=k*nv*3, sz=f.len;
         for(i=0;i<nv;i++){
@@ -1629,8 +1635,8 @@ function camFeed(){
     var t=curT, sc=camScenes[view], nk; shakeE=Math.min(1.6,shakeE+1);
     screen.classList.remove('shake'); void screen.offsetWidth; screen.classList.add('shake');
     taps=taps.filter(function(x){return t-x<4.5;}); taps.push(t); nk=taps.length;
-    if(view==='base'&&sc.fish&&sc.fish.shake){if(sc.fish.shake(nk,t)===2){taps=[]; note.textContent='The school has noticed the camera.';} else note.textContent='Something out there heard that.';}
-    else if(view==='hangar'){if(sc.crew.shake&&sc.crew.shake(nk,t))note.textContent='They heard that.';}
+    if(view==='base'&&sc.fish&&sc.fish.shake){if(sc.fish.shake(nk,t)===2){taps=[]; note.textContent='The tuna is coming over for a look.';} else note.textContent='Keep knocking. Something out there heard that.';}
+    else if(view==='hangar'){if(sc.crew.shake&&sc.crew.shake(nk,t))note.textContent='They heard that, and stopped to look.';}
     else if(view==='site'){
       if(nk>=3){taps=[]; if(t>=blotReady){blot=t; blotReady=t+45; nextEv=Math.max(nextEv,t+11); note.textContent='Something answered.';} else note.textContent='The water is still settling. Try again in '+Math.ceil(blotReady-t)+' seconds.';}
     }
