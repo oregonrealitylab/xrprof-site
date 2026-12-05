@@ -1348,7 +1348,7 @@ function camFeed(){
       sw=body.querySelector('.cam-sw'), note=body.querySelector('.cam-note'), buf={z:new Float32Array(n),c:new Float32Array(n)}, mask=new Float32Array(n), snow=[], view='base', raf=0, last=0, swUntil=0, t0=performance.now(), i, r=camRnd(99);
   for(i=0;i<n;i++){var dx=(i%W)-W/2+.5, dy=((i/W)|0)-H/2+.5, q=Math.sqrt(dx*dx+dy*dy)/126; mask[i]=q>=1?0:q>.965?(1-q)/.035*.5:1-.6*q*q*q;}   /* the lens circle, darker toward its rim */
   for(i=0;i<70;i++)snow.push([r()*W,r()*H,.2+r()*.6,r()*6.283,r()<.25?2:1]);
-  var NOTE={base:'Camera 1 is mounted above the seabed and sweeps slowly across the Aquarius Research Base.',site:'Camera 7 watches a cave at Site 1. Something keeps passing the lens.'};
+  var NOTE={base:'Camera 1 is mounted above the seabed and sweeps slowly across the Aquarius Research Base.',site:'Site 1 has reported recent cephalopod activity.'};
   function labels(){var h=camScenes[view].hud; hud.tl.innerHTML=h[0]+'<br>'+h[1]; hud.bl.innerHTML=h[2]+'<br>'+h[3]; hud.br.textContent=h[4]; cv.setAttribute('aria-label',NOTE[view]); note.textContent=NOTE[view];}
   /* The visitor at site 1: every 8 to 13 seconds a dark shape crosses the lens, from a random side,
      at a random speed and distance, and sheds a random amount of ink that spreads and fades. */
