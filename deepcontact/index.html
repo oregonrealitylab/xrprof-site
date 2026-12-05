@@ -162,6 +162,24 @@ html.win-open{overflow:hidden}
 .boot-bar b{min-width:3.2em;text-align:right;font-weight:700}
 .boot .term{min-height:0;height:10.5em;overflow-y:auto}
 @media (prefers-reduced-motion:reduce){.boot-say .dots::after{animation:none;content:"..."}}
+/* ---------- Live camera feed ---------- */
+.livedot{display:inline-block;width:.6em;height:.6em;border-radius:50%;background:currentColor;margin-right:.7em;vertical-align:.08em;animation:recblink 1.2s steps(2) infinite}
+.cam-screen{position:relative;align-self:center;width:min(100%,640px,62vh*4/3);aspect-ratio:4/3;border:2px solid var(--ink);background:var(--void);overflow:hidden}
+.cam-screen canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated}
+.cam-screen .hud{position:absolute;font-family:var(--display);font-size:clamp(9px,1.9vw,13px);line-height:1.35;letter-spacing:.1em;text-transform:uppercase;color:var(--ink);text-shadow:1px 1px 0 var(--void),-1px -1px 0 var(--void),1px -1px 0 var(--void),-1px 1px 0 var(--void);white-space:nowrap;padding:5px 7px}
+.cam-screen .tl{top:6px;left:6px;border-top:2px solid var(--ink);border-left:2px solid var(--ink)}
+.cam-screen .tr{top:6px;right:6px;border-top:2px solid var(--ink);border-right:2px solid var(--ink);text-align:right}
+.cam-screen .bl{bottom:6px;left:6px;border-bottom:2px solid var(--ink);border-left:2px solid var(--ink)}
+.cam-screen .br{bottom:6px;right:6px;border-bottom:2px solid var(--ink);border-right:2px solid var(--ink);text-align:right}
+.cam-screen .tr i{display:block;font-style:normal}
+.cam-screen .rec{display:inline-block;width:.7em;height:.7em;border-radius:50%;background:var(--ink);margin-right:.5em;animation:recblink 1.2s steps(2) infinite}
+@keyframes recblink{50%{opacity:.15}}
+.cam-sw{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-family:var(--display);font-size:14px;letter-spacing:.2em;text-transform:uppercase;background:var(--void);color:var(--ink);border:2px solid var(--ink);padding:6px 12px;white-space:nowrap}
+.cam-tabs{justify-content:center}
+.cam-tabs .mini{padding:8px 16px}
+.cam-tabs .mini[aria-pressed=true]{background:var(--ink);color:var(--water)}
+.cam-note{text-align:center}
+@media (prefers-reduced-motion:reduce){.livedot,.cam-screen .rec{animation:none}}
 /* ---------- Welcome video ---------- */
 .btn.big{font-size:clamp(17px,2.6vw,22px);padding:14px 26px;cursor:pointer}
 .film{position:relative;align-self:center;width:min(100%,56vh,520px);aspect-ratio:1;border:2px solid var(--ink);background:var(--void);cursor:pointer;overflow:hidden}
@@ -344,6 +362,7 @@ html.win-open{overflow:hidden}
 
     <section class="cta">
       <div class="rule"><img class="rmark" src="thallas-mark.png" width="139" height="184" alt=""></div>
+      <button type="button" class="btn big" id="livecam"><span class="livedot" aria-hidden="true"></span>Live Camera Feed</button>
       <a class="btn" href="https://lenses.specs.com/lens/com.example.deepcontact2026?category=learn" rel="noopener">Try it on SPECS</a>
     </section>
     <noscript><p class="intro">The rotating models and pop-up files on this page need JavaScript.</p></noscript>
@@ -1183,6 +1202,226 @@ Viewer.prototype.draw=function(){
 var base=new Viewer($('v-base')), eq=new Viewer($('v-eq')), oct=new Viewer($('v-oct')), viewers=[base,eq,oct];
 window.__dc={base:base,eq:eq,oct:oct,pose:pose};
 base.show('base'); eq.show('sub'); oct.show('oct');
+/* ================= Live camera feed =================
+   Two fixed "security cameras", drawn by a second small software renderer: a fisheye lens
+   (angle from the lens axis maps straight to distance from the picture's centre), fog that
+   thickens with distance, drifting marine snow, and the same four tones as the welcome video.
+   Camera 1 looks down on the Aquarius base model; camera 7 sits in a cave where the octopus rests. */
+var CAMW=240, CAMH=180, camScenes=null;
+function camRnd(seed){var s=seed>>>0||1; return function(){s=(s*1664525+1013904223)>>>0; return s/4294967296;};}
+function camNoise(x,z){                                   /* smooth value noise, 0..1 */
+  function h(i,j){var n=Math.sin(i*127.1+j*311.7)*43758.5453; return n-Math.floor(n);}
+  var xi=Math.floor(x), zi=Math.floor(z), fx=x-xi, fz=z-zi; fx=fx*fx*(3-2*fx); fz=fz*fz*(3-2*fz);
+  return (h(xi,zi)*(1-fx)+h(xi+1,zi)*fx)*(1-fz)+(h(xi,zi+1)*(1-fx)+h(xi+1,zi+1)*fx)*fz;
+}
+function camObj(P,I,K,dir){                               /* a mesh: points, triangles, a brightness per triangle */
+  var nt=I.length/3, o={P:P,I:I,K:K,nt:nt,N:new Float32Array(nt*3),C:new Float32Array(nt*3),S:new Float32Array(P.length)}, t, j;
+  for(t=0;t<nt;t++){
+    var a=I[t*3]*3, b=I[t*3+1]*3, c=I[t*3+2]*3;
+    var ux=P[b]-P[a], uy=P[b+1]-P[a+1], uz=P[b+2]-P[a+2], vx=P[c]-P[a], vy=P[c+1]-P[a+1], vz=P[c+2]-P[a+2];
+    var nx=uy*vz-uz*vy, ny=uz*vx-ux*vz, nz=ux*vy-uy*vx, l=Math.sqrt(nx*nx+ny*ny+nz*nz)||1; nx/=l; ny/=l; nz/=l;
+    var cx=(P[a]+P[b]+P[c])/3, cy=(P[a+1]+P[b+1]+P[c+1])/3, cz=(P[a+2]+P[b+2]+P[c+2])/3;
+    if(dir){var d=dir(cx,cy,cz); if(nx*d[0]+ny*d[1]+nz*d[2]<0){nx=-nx; ny=-ny; nz=-nz; j=I[t*3+1]; I[t*3+1]=I[t*3+2]; I[t*3+2]=j;}}   /* face the way it should */
+    o.N[t*3]=nx; o.N[t*3+1]=ny; o.N[t*3+2]=nz; o.C[t*3]=cx; o.C[t*3+1]=cy; o.C[t*3+2]=cz;
+  }
+  return o;
+}
+function camGrid(x0,x1,z0,z1,nx,nz,hf,kf){                /* a sheet of ground: height and brightness from functions */
+  var P=new Float32Array((nx+1)*(nz+1)*3), I=new Uint32Array(nx*nz*6), K=new Float32Array(nx*nz*2), i, j, n=0, t=0;
+  for(j=0;j<=nz;j++)for(i=0;i<=nx;i++){var x=x0+(x1-x0)*i/nx, z=z0+(z1-z0)*j/nz; P[n++]=x; P[n++]=hf(x,z); P[n++]=z;}
+  for(j=0;j<nz;j++)for(i=0;i<nx;i++){var a=j*(nx+1)+i, b=a+1, c=a+nx+1, d=c+1, k=kf((P[a*3]+P[d*3])/2,(P[a*3+2]+P[d*3+2])/2);
+    I[t*3]=a; I[t*3+1]=c; I[t*3+2]=b; K[t++]=k; I[t*3]=b; I[t*3+1]=c; I[t*3+2]=d; K[t++]=k*.94;}
+  return camObj(P,I,K,function(){return [0,1,0];});
+}
+function camBlob(cx,cy,cz,rx,ry,rz,seed,k,rough){         /* a boulder: a ball of 128 triangles, dented by noise */
+  var V=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]], F=[[0,2,4],[2,1,4],[1,3,4],[3,0,4],[2,0,5],[1,2,5],[3,1,5],[0,3,5]], s, key={};
+  function mid(a,b){var q=a<b?a+'_'+b:b+'_'+a; if(key[q]==null){var p=[V[a][0]+V[b][0],V[a][1]+V[b][1],V[a][2]+V[b][2]], l=Math.hypot(p[0],p[1],p[2]); V.push([p[0]/l,p[1]/l,p[2]/l]); key[q]=V.length-1;} return key[q];}
+  for(s=0;s<2;s++){var G=[]; F.forEach(function(f){var a=mid(f[0],f[1]), b=mid(f[1],f[2]), c=mid(f[2],f[0]); G.push([f[0],a,c],[a,f[1],b],[c,b,f[2]],[a,b,c]);}); F=G;}
+  var P=new Float32Array(V.length*3), I=new Uint32Array(F.length*3), K=new Float32Array(F.length), r=camRnd(seed);
+  V.forEach(function(v,i){var d=1+(rough||.35)*(camNoise(v[0]*1.7+seed,v[1]*1.7+v[2]*2.3)-.5)*2; P[i*3]=cx+v[0]*rx*d; P[i*3+1]=cy+v[1]*ry*d; P[i*3+2]=cz+v[2]*rz*d;});
+  F.forEach(function(f,t){I[t*3]=f[0]; I[t*3+1]=f[1]; I[t*3+2]=f[2]; K[t]=k*(.82+.36*r());});
+  return camObj(P,I,K,function(x,y,z){return [x-cx,y-cy,z-cz];});
+}
+function camFromModel(m,src,xf){                           /* one of the page's models, moved into the scene */
+  var nv=m.V.length, P=new Float32Array(nv*3), I=new Uint32Array(m.F.length*3), K=new Float32Array(m.F.length), i, p;
+  for(i=0;i<nv;i++){p=src?xf(src[i*3],src[i*3+1],src[i*3+2]):xf(m.V[i][0],m.V[i][1],m.V[i][2]); P[i*3]=p[0]; P[i*3+1]=p[1]; P[i*3+2]=p[2];}
+  m.F.forEach(function(f,t){I[t*3]=f.i[0]; I[t*3+1]=f.i[1]; I[t*3+2]=f.i[2]; K[t]=f.k;});
+  return camObj(P,I,K);
+}
+/* The octopus at rest: one pose of its swim loop with the arms open, then settled by hand:
+   arms shortened, splayed and laid on the floor, mantle tipped back and slumped. */
+function camRestOcto(m){
+  var a=m.anim, n=a.nj*12, B=(12%a.nf)*n, M=a.M, R=a.rest, W=a.jw, nv=m.V.length, P=new Float32Array(nv*3), i, j, lo=9;
+  for(i=0;i<nv;i++){
+    var x=R[i*3], y=R[i*3+1], z=R[i*3+2], ja=B+W[i*3]*12, jb=B+W[i*3+1]*12, wa=W[i*3+2]/255, wb=1-wa;
+    for(j=0;j<3;j++)P[i*3+j]=wa*(M[ja+j*4]*x+M[ja+j*4+1]*y+M[ja+j*4+2]*z+M[ja+j*4+3])+wb*(M[jb+j*4]*x+M[jb+j*4+1]*y+M[jb+j*4+2]*z+M[jb+j*4+3]);
+    if(P[i*3+1]<lo)lo=P[i*3+1];
+  }
+  var y0=.12, fl=y0-(y0-lo)*.42+.03;
+  for(i=0;i<nv;i++){
+    x=P[i*3]; y=P[i*3+1]; z=P[i*3+2];
+    if(y<y0){var d=(y0-y)/(y0-lo), s=1+.42*d; x*=s; z*=s; y=y0-(y0-y)*.42; if(y<fl)y=fl-(fl-y)*.12;}
+    else{var g=Math.min(1,(y-y0)/.35); g=g*g*(3-2*g); var an=.82*g, yy=(y-y0)*(1+.12*g), c=Math.cos(an), sn=Math.sin(an); x*=1+.18*g; y=y0+yy*c+z*sn*.25; z=(z*c-yy*sn)*(1+.18*g); if(y<fl+.06)y=fl+.06-(fl+.06-y)*.2;}
+    P[i*3]=x; P[i*3+1]=y-fl+.02; P[i*3+2]=z;
+  }
+  return P;
+}
+function camBuild(){
+  var sc={}, r=camRnd(7), i, objs, m;
+  /* ---- camera 1: the base on the seabed ---- */
+  m=MODELS.base; var by=9; if(m.V)m.V.forEach(function(v){if(v[1]<by)by=v[1];}); else by=-.5;
+  function gh(x,z){var d=Math.hypot(x,z), far=Math.max(0,d-1.9); return by-.02+(camNoise(x*.9+3,z*.9)-.5)*.5*Math.min(1,far*.8)+(camNoise(x*.33,z*.33+9)-.35)*1.5*Math.min(1,far*.22)+far*far*.012;}
+  objs=[camGrid(-11,11,-11,11,56,56,gh,function(x,z){return .3+.14*camNoise(x*2.3,z*2.3)+.06*camNoise(x*7,z*7);})];
+  if(m.V){var bo=camFromModel(m,null,function(x,y,z){return [x,y,z];}); for(i=0;i<bo.K.length;i++)bo.K[i]=.38+.62*bo.K[i]; objs.push(bo);}   /* lifted a little so the dark lower storeys read through the water */
+  for(i=0;i<22;i++){var an=r()*6.283, d=2.1+r()*5.5, rx=.12+r()*.45, x=Math.cos(an)*d, z=Math.sin(an)*d; objs.push(camBlob(x,gh(x,z)+rx*.25,z,rx*(1+r()*.6),rx*(.6+r()*.5),rx*(1+r()*.6),i*13+5,.42,.4));}
+  var fish={P:new Float32Array(9*9*3),I:new Uint32Array(9*9),K:new Float32Array(27),nt:27,N:new Float32Array(81),C:new Float32Array(81),S:new Float32Array(243),two:1,flat:.05,sw:[]};
+  for(i=0;i<81;i++)fish.I[i]=i;
+  for(i=0;i<9;i++)fish.sw.push({R:1.25+r()*1.5,y:by+.45+r()*1.1,w:(.16+r()*.14)*(r()<.5?1:-1),p:r()*6.283,s:.07+r()*.05,b:r()*6.283});
+  fish.tick=function(t){
+    for(var i=0;i<9;i++){var f=this.sw[i], a=f.p+t*f.w, x=Math.cos(a)*f.R, z=Math.sin(a)*f.R, y=f.y+Math.sin(t*.7+f.b)*.08, dx=-Math.sin(a)*Math.sign(f.w), dz=Math.cos(a)*Math.sign(f.w), s=f.s, wag=Math.sin(t*7+f.b)*.4, P=this.P, o=i*27;
+      function put(k,l,h){P[o+k*3]=x+dx*l*s; P[o+k*3+1]=y+h*s; P[o+k*3+2]=z+dz*l*s+dx*(l<-1?wag*s:0);}
+      put(0,1.2,0); put(1,0,.5); put(2,-1,0);  put(3,1.2,0); put(4,-1,0); put(5,0,-.5);  put(6,-1,0); put(7,-1.8,.45); put(8,-1.8,-.45);}
+  };
+  objs.push(fish);
+  sc.base={objs:objs,pos:[.92,by+1.02,1.22],at:[0,by+.56,0],pan:.22,amb:.3,dif:.85,sun:[.26,.9,.34],fogK:.2,fogC:.11,shafts:1,
+    bg:function(x,y){return .09+.2*(1-y/CAMH);},
+    hud:['THALLAS CAM-01','AQUARIUS BASE · EXTERIOR','DPT 318.4 m','TMP  6.3 °C','HDG 214°']};
+  /* ---- camera 7: the cave at site 1 ---- */
+  function fh(x,z){return (camNoise(x*1.3+20,z*1.3)-.5)*.22+(camNoise(x*4,z*4+7)-.5)*.05;}
+  var nu=26, nv=46, P=new Float32Array((nu+1)*(nv+1)*3), I=new Uint32Array(nu*nv*6), K=new Float32Array(nu*nv*2), n=0, t=0, u, v;
+  for(v=0;v<=nv;v++)for(u=0;u<=nu;u++){
+    var z2=2.2-v/nv*11.2, a2=Math.PI*u/nu, close=Math.min(1,(2.2-z2)/1.6), mouth=1-.38*Math.max(0,Math.min(1,(-z2-6.4)/2.6));
+    var bump=1+(camNoise(a2*2.2+z2*.9,z2*.8+4)-.5)*.75+(camNoise(a2*7,z2*3)-.5)*.2, R=Math.sqrt(close)*mouth*bump;
+    P[n++]=Math.cos(a2)*2.5*R+Math.sin(z2*.45)*.35; P[n++]=Math.sin(a2)*1.75*R-.12; P[n++]=z2;
+  }
+  for(v=0;v<nv;v++)for(u=0;u<nu;u++){var a=v*(nu+1)+u, b=a+1, c=a+nu+1, d2=c+1, k=.34+.16*camNoise(u*.7,v*.7)+.06*camNoise(u*2.3+5,v*2.3);
+    I[t*3]=a; I[t*3+1]=b; I[t*3+2]=c; K[t++]=k; I[t*3]=b; I[t*3+1]=d2; I[t*3+2]=c; K[t++]=k*.93;}
+  objs=[camObj(P,I,K,function(x,y,z){return [Math.sin(z*.45)*.35-x,.35-y,0];}),                   /* walls and roof face inward */
+        camGrid(-4,4,-9.5,2.6,36,54,fh,function(x,z){return .42+.12*camNoise(x*3,z*3)+.05*camNoise(x*9,z*9);})];
+  r=camRnd(31);
+  for(i=0;i<12;i++){x=(r()-.5)*4.2; z=1-r()*7.5; rx=.12+r()*.3; if(Math.hypot(x-.5,z+2.05)<1.5||z>-1.4)continue; objs.push(camBlob(x,fh(x,z)+rx*.3,z,rx*(1+r()*.5),rx*(.7+r()*.5),rx*(1+r()*.5),i*7+3,.4,.4));}
+  for(i=0;i<9;i++){x=(r()-.5)*3.2; z=.6-r()*7; rx=.07+r()*.09; if(z>-1.6)continue; objs.push(camBlob(x+Math.sin(z*.45)*.35,1.45-r()*.25,z,rx,.35+r()*.4,rx,i*11+2,.4,.25));}   /* stalactites */
+  objs.push(camBlob(1.75,.2,-2.9,.7,.55,.9,77,.4,.45), camBlob(-.5,.1,-3.6,.6,.4,.5,78,.4,.45));               /* the den's back rocks */
+  m=MODELS.oct;
+  if(m.anim){
+    var rest=camRestOcto(m), ca=Math.cos(-1.79), sa=Math.sin(-1.79), ox=.5, oz=-2.05, os=1.0, oy=fh(ox,oz)-.02;
+    var oc=camFromModel(m,rest,function(x,y,z){return [ox+(x*ca+z*sa)*os,oy+y*os,oz+(-x*sa+z*ca)*os];});
+    for(i=0;i<oc.K.length;i++)oc.K[i]=.7+.3*oc.K[i]; oc.rest=new Float32Array(oc.P); oc.ctr=[ox,oy,oz];
+    oc.tick=function(t){                                   /* breathing: the mantle swells and sinks, slowly */
+      var P=this.P, R=this.rest, b=Math.sin(t*1.1), i, n=P.length;
+      for(i=0;i<n;i+=3){var h=R[i+1]-oy, g=Math.min(1,Math.max(0,(h-.1)/.25)), s=1+.035*b*g; P[i]=ox+(R[i]-ox)*s; P[i+1]=R[i+1]+.012*b*g; P[i+2]=oz+(R[i+2]-oz)*s;}
+    };
+    objs.push(oc);
+  }
+  sc.site={objs:objs,pos:[-.42,.78,-.72],at:[.42,.2,-2.0],pan:.06,amb:.05,dif:1.9,att:.16,lamp:1,fogK:.2,fogC:.02,
+    bg:function(x,y,t){return .5+.07*Math.sin(x*.21+t*.9)+.05*Math.sin(y*.3-t*.6);},
+    hud:['THALLAS CAM-07','SITE 1 · CAVE INTERIOR','DPT 342.9 m','TMP  5.8 °C','HDG 096°']};
+  return sc;
+}
+function camDraw(sc,t,buf){
+  var W=CAMW, H=CAMH, z=buf.z, cb=buf.c, FL=89, i, o, k;
+  z.fill(1e9);
+  var pan=Math.sin(t*.18)*sc.pan, px=sc.pos[0], py=sc.pos[1]+Math.sin(t*.5)*.008, pz=sc.pos[2];
+  var fx=sc.at[0]-px, fy=sc.at[1]-py, fz=sc.at[2]-pz, c=Math.cos(pan), s=Math.sin(pan), l; l=fx*c-fz*s; fz=fx*s+fz*c; fx=l;
+  l=Math.hypot(fx,fy,fz); fx/=l; fy/=l; fz/=l;
+  var rx=-fz, rz=fx, rl=Math.hypot(rx,rz); rx/=rl; rz/=rl;                 /* right = forward x up */
+  var ux=-rz*fy, uy=rz*fx-rx*fz, uz=rx*fy;                                  /* up = right x forward */
+  for(k=0;k<sc.objs.length;k++){
+    o=sc.objs[k]; if(o.tick)o.tick(t);
+    var P=o.P, S=o.S, I=o.I, N=o.N, C=o.C, K=o.K, nv=P.length/3, dyn=!!o.tick;
+    for(i=0;i<nv;i++){
+      var dx=P[i*3]-px, dy=P[i*3+1]-py, dz=P[i*3+2]-pz, cx=dx*rx+dz*rz, cy=dx*ux+dy*uy+dz*uz, cz=dx*fx+dy*fy+dz*fz;
+      var rr=Math.sqrt(cx*cx+cy*cy), th=Math.atan2(rr,cz), q=rr>1e-6?FL*th/rr:0;
+      S[i*3]=W/2+cx*q; S[i*3+1]=H/2-cy*q; S[i*3+2]=th>1.85?-1:Math.sqrt(rr*rr+cz*cz);
+    }
+    for(i=0;i<o.nt;i++){
+      var a=I[i*3]*3, b=I[i*3+1]*3, d=I[i*3+2]*3;
+      if(S[a+2]<0||S[b+2]<0||S[d+2]<0)continue;
+      var nx, ny, nz, mx, my, mz;
+      if(dyn){                                                /* moving meshes: normal and centre worked out fresh */
+        var e1x=P[b]-P[a], e1y=P[b+1]-P[a+1], e1z=P[b+2]-P[a+2], e2x=P[d]-P[a], e2y=P[d+1]-P[a+1], e2z=P[d+2]-P[a+2];
+        nx=e1y*e2z-e1z*e2y; ny=e1z*e2x-e1x*e2z; nz=e1x*e2y-e1y*e2x; l=Math.sqrt(nx*nx+ny*ny+nz*nz)||1; nx/=l; ny/=l; nz/=l;
+        mx=(P[a]+P[b]+P[d])/3; my=(P[a+1]+P[b+1]+P[d+1])/3; mz=(P[a+2]+P[b+2]+P[d+2])/3;
+      }else{nx=N[i*3]; ny=N[i*3+1]; nz=N[i*3+2]; mx=C[i*3]; my=C[i*3+1]; mz=C[i*3+2];}
+      var vx=px-mx, vy=py-my, vz=pz-mz, facing=nx*vx+ny*vy+nz*vz;
+      if(!o.two&&facing<=0)continue;
+      var sh;
+      if(o.flat!=null)sh=o.flat;
+      else if(sc.lamp){var dl=Math.sqrt(vx*vx+vy*vy+vz*vz); sh=K[i]*(sc.amb+sc.dif*Math.max(0,facing/dl)/(1+sc.att*dl*dl));}
+      else sh=K[i]*(sc.amb+sc.dif*Math.max(0,nx*sc.sun[0]+ny*sc.sun[1]+nz*sc.sun[2]));
+      /* fill the triangle */
+      var ax=S[a], ay=S[a+1], az=S[a+2], bx=S[b], by=S[b+1], bz=S[b+2], gx=S[d], gy=S[d+1], gz=S[d+2];
+      var area=(bx-ax)*(gy-ay)-(by-ay)*(gx-ax); if(!area)continue;
+      var x0=Math.max(0,Math.floor(Math.min(ax,bx,gx))), x1=Math.min(W-1,Math.ceil(Math.max(ax,bx,gx))), y0=Math.max(0,Math.floor(Math.min(ay,by,gy))), y1=Math.min(H-1,Math.ceil(Math.max(ay,by,gy)));
+      if(x1<x0||y1<y0)continue;
+      var inv=1/area, x, y;
+      for(y=y0;y<=y1;y++){var qy=y+.5;
+        for(x=x0;x<=x1;x++){var qx=x+.5, w0=((bx-qx)*(gy-qy)-(by-qy)*(gx-qx))*inv, w1=((gx-qx)*(ay-qy)-(gy-qy)*(ax-qx))*inv, w2=1-w0-w1;
+          if(w0<0||w1<0||w2<0)continue;
+          var dd=w0*az+w1*bz+w2*gz, j=y*W+x; if(dd<z[j]){z[j]=dd; cb[j]=sh;}
+        }}
+    }
+  }
+}
+function camFeed(){
+  var W=CAMW, H=CAMH, n=W*H, body=document.createElement('div'); body.className='stack';
+  body.innerHTML='<h3>Live camera feed</h3>'+
+    '<div class="cam-screen"><canvas width="'+W+'" height="'+H+'" role="img" aria-label="Live camera feed"></canvas>'+
+      '<span class="hud tl"></span><span class="hud tr"><b class="rec" aria-hidden="true"></b>REC <i></i></span><span class="hud bl"></span><span class="hud br"></span>'+
+      '<span class="cam-sw" hidden>Switching feed</span></div>'+
+    '<div class="cam-row cam-tabs" role="group" aria-label="Camera"><button type="button" class="mini" data-cam="base" aria-pressed="true">Base View</button>'+
+      '<button type="button" class="mini" data-cam="site" aria-pressed="false">Site 1 View</button></div>'+
+    '<p class="fine cam-note" aria-live="polite"></p>';
+  var cv=body.querySelector('canvas'), g=cv.getContext('2d'), im=g.createImageData(W,H), px=im.data, hud={tl:body.querySelector('.tl'),tc:body.querySelector('.tr i'),bl:body.querySelector('.bl'),br:body.querySelector('.br')},
+      sw=body.querySelector('.cam-sw'), note=body.querySelector('.cam-note'), buf={z:new Float32Array(n),c:new Float32Array(n)}, mask=new Float32Array(n), snow=[], view='base', raf=0, last=0, swUntil=0, t0=performance.now(), i, r=camRnd(99);
+  for(i=0;i<n;i++){var dx=(i%W)-W/2+.5, dy=((i/W)|0)-H/2+.5, q=Math.sqrt(dx*dx+dy*dy)/126; mask[i]=q>=1?0:q>.965?(1-q)/.035*.5:1-.6*q*q*q;}   /* the lens circle, darker toward its rim */
+  for(i=0;i<70;i++)snow.push([r()*W,r()*H,.2+r()*.6,r()*6.283,r()<.25?2:1]);
+  var NOTE={base:'Camera 1 is mounted above the seabed and sweeps slowly across the Aquarius Research Base.',site:'Camera 7 watches a cave at Site 1, where the octopus is resting.'};
+  function labels(){var h=camScenes[view].hud; hud.tl.innerHTML=h[0]+'<br>'+h[1]; hud.bl.innerHTML=h[2]+'<br>'+h[3]; hud.br.textContent=h[4]; cv.setAttribute('aria-label',NOTE[view]); note.textContent=NOTE[view];}
+  function frame(now){
+    var t=(now-t0)/1000, sc=camScenes[view], z=buf.z, c=buf.c, x, y, v, j, k, switching=now<swUntil;
+    if(!switching)camDraw(sc,t,buf);
+    for(j=0;j<n;j++){
+      x=j%W; y=(j/W)|0;
+      if(switching)v=Math.random()*.55*(.4+.6*Math.random());
+      else{
+        if(z[j]>=1e9)v=sc.bg(x,y,t); else{k=Math.exp(-z[j]*sc.fogK); v=c[j]*k+sc.fogC*(1-k);}
+        if(sc.shafts){k=Math.sin((x+y*.42)*.06+Math.sin(t*.23)*1.5); if(k>.55)v+=(k-.55)*.16*(1-y/H*.7);}        /* light slanting down from the surface */
+        v+=(Math.random()-.5)*.045;                                                                                  /* sensor grain */
+      }
+      c[j]=v;
+    }
+    if(!switching)for(k=0;k<snow.length;k++){var s=snow[k]; s[0]+=Math.sin(t*.4+s[3])*.25+.12; s[1]+=s[2]*.5; if(s[1]>=H){s[1]=0; s[0]=Math.random()*W;} if(s[0]>=W)s[0]-=W; if(s[0]<0)s[0]+=W;
+      j=(s[1]|0)*W+(s[0]|0); c[j]+=.38; if(s[4]>1&&j+1<n)c[j+1]+=.25;}
+    var roll=((t*38)%(H+60))-30;                                                                                     /* a faint band rolling down the picture */
+    for(j=0;j<n;j++){
+      x=j%W; y=(j/W)|0; v=c[j]; if(Math.abs(y-roll)<5)v+=.035; v*=mask[j]; v=v<0?0:v>1?1:v; v=Math.pow(v,.85)*3;
+      var b=v|0, th=.5+((B4[(y&3)*4+(x&3)]+.5)/16-.5)*.75; if(b<3&&v-b>th)b++;
+      var p=PAL[b]; px[j*4]=p[0]; px[j*4+1]=p[1]; px[j*4+2]=p[2]; px[j*4+3]=255;
+    }
+    g.putImageData(im,0,0);
+    var s2=Math.floor(t+757), f=Math.floor((t*12)%12); hud.tc.textContent=('0'+Math.floor(s2/3600)).slice(-2)+':'+('0'+Math.floor(s2/60)%60).slice(-2)+':'+('0'+s2%60).slice(-2)+':'+('0'+f).slice(-2);
+    if(sw.hidden===switching)sw.hidden=!switching;
+  }
+  var mine=openWin('Thallas Corp // Live camera feed',body,function(){cancelAnimationFrame(raf);});
+  try{if(!camScenes)camScenes=camBuild();}catch(e){note.textContent='The camera feed could not start in this browser.'; return;}
+  labels();
+  function loop(now){
+    if(back!==mine)return;
+    raf=requestAnimationFrame(loop);
+    if(now-last<80)return; last=now;                         /* about 12 pictures a second, like a security camera */
+    if(still&&now>swUntil&&loop.done)return;
+    frame(now); loop.done=now>swUntil;
+  }
+  raf=requestAnimationFrame(loop);
+  body.querySelector('.cam-tabs').addEventListener('click',function(e){
+    var b=e.target.closest('[data-cam]'); if(!b||b.getAttribute('data-cam')===view)return;
+    view=b.getAttribute('data-cam'); [].forEach.call(body.querySelectorAll('[data-cam]'),function(x){x.setAttribute('aria-pressed',x===b?'true':'false');});
+    swUntil=performance.now()+(still?0:450); loop.done=false; labels();
+  });
+  window.__cam={frame:frame,set:function(v){view=v; labels();},scenes:camScenes};
+}
+$('livecam').addEventListener('click',camFeed);
 [].forEach.call(document.querySelectorAll('[data-model]'),function(b){
   b.addEventListener('click',function(){
     [].forEach.call(document.querySelectorAll('[data-model]'),function(o){o.setAttribute('aria-pressed',o===b?'true':'false');});
