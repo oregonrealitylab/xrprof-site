@@ -372,6 +372,7 @@ html.win-open{overflow:hidden}
     <div class="swell" aria-hidden="true"></div>
     <a class="back" href="../">&larr; Back to xrprof</a>
     <p>The enrollment terminal is part of the fiction. It reads only what your browser already shares with any page (time zone, language, screen size). Nothing is stored or sent anywhere.</p>
+    <p>Hangar crew figure: <a href="https://sketchfab.com/3d-models/low-poly-male-7d601a034c1c45e68151bddf386e48b3" rel="noopener">&ldquo;Low Poly Male&rdquo;</a> by Loves_Art, <a href="http://creativecommons.org/licenses/by/4.0/" rel="noopener">CC BY 4.0</a>, modified (hair removed, hard hat added).</p>
     <button type="button" class="mini" id="replay">Replay enrollment</button>
     <p>&copy; 2026 Daniel Pimentel. xrprof.org</p>
   </footer>
@@ -468,7 +469,8 @@ html.win-open{overflow:hidden}
 <script src="dc-base.js?v=00b70300"></script>  <!-- the research base mesh, converted from the game's own 3D model, on an octagonal base -->
 <script src="dc-sub.js?v=00b70300"></script>
 <script src="dc-gun.js?v=00b70300"></script>
-<script src="dc-specs.js?v=00b70300"></script>   <!-- the glasses mesh, converted from the supplied 3D model -->
+<script src="dc-specs.js?v=00b70300"></script>
+<script src="dc-crew.js?v=00b70300"></script>    <!-- the hangar crew figure and its walk loop -->   <!-- the glasses mesh, converted from the supplied 3D model -->
 <script src="dc-octo.js?v=00b70300"></script>  <!-- the octopus mesh and its swim loop, converted from the game's own animated 3D model -->   <!-- the dart gun mesh, converted from the game's own 3D model -->   <!-- the submersible mesh, converted from the game's own 3D model -->
 <script>
 (function(){
@@ -1276,9 +1278,6 @@ function camBoxes(list){                                   /* many boxes as one 
 function camHangar(){
   var X=7.4, ZB=-4.2, ZF=4.2, YC=4.6, objs=[], i, fr=function(v){return v-Math.floor(v);};
   objs.push(camGrid(-X,X,ZB,ZF,56,32,function(){return 0;},function(x,z){                     /* floor: tiles, a sunburst pad under the sub, a walkway line */
-    var r=Math.hypot(x,z+.4), a=Math.atan2(z+.4,x);
-    if(r<1.9)return Math.floor((a+Math.PI)/(Math.PI/8))%2?.78:.6;
-    if(r<2.08)return 1.15; if(r>2.3&&r<2.42)return .85;
     if(Math.abs(z-2.3)<.09)return 1.05;
     return fr(x+.5)<.07||fr(z+.5)<.07?.5:.68;}));
   objs.push(camSheet([-X,0,ZB],[2*X,0,0],[0,YC,0],74,23,function(a,b){                         /* back wall: stepped arch around a window */
@@ -1288,6 +1287,14 @@ function camHangar(){
     if(y>4.05)return (fr(x*1.1)<.5)===(y>4.3)?1.1:.5;                                           /* frieze */
     if(y<.45)return .3;
     return fr(x*1.35)<.3?.78:.5;},[0,0,1]));                                                    /* fluting */
+  /* the pad under the sub: true rings and wedges, so its edge is a smooth circle and not stepped tiles */
+  (function(){
+    var V=[], I=[], K=[], SEG=72, cz0=-.4, bands=[[0,.32,0,1.1],[.32,1.9,1,0],[1.9,2.08,0,1.25],[2.08,2.3,0,.68],[2.3,2.42,0,.95]];   /* inner, outer, wedges?, brightness */
+    bands.forEach(function(b){for(var i=0;i<SEG;i++){var a0=i/SEG*6.2832, a1=(i+1)/SEG*6.2832, o=V.length/3, k=b[2]?(Math.floor(i/(SEG/16))%2?.82:.6):b[3];
+      V.push(Math.cos(a0)*b[0],.004,cz0+Math.sin(a0)*b[0], Math.cos(a1)*b[0],.004,cz0+Math.sin(a1)*b[0], Math.cos(a1)*b[1],.004,cz0+Math.sin(a1)*b[1], Math.cos(a0)*b[1],.004,cz0+Math.sin(a0)*b[1]);
+      I.push(o,o+2,o+1,o,o+3,o+2); K.push(k,k);}});
+    var pad=camObj(new Float32Array(V),new Uint32Array(I),new Float32Array(K),function(){return [0,1,0];}); pad.bias=.06; objs.push(pad);
+  })();
   [-1,1].forEach(function(sd){
     objs.push(camSheet([sd*X,0,ZB],[0,0,ZF-ZB],[0,YC,0],42,23,function(a,b){var z=ZB+(ZF-ZB)*a, y=YC*b;
       if(y>1.55&&y<1.72)return 2.4; if(y>4.05)return (fr(z*1.1)<.5)===(y>4.3)?1.1:.5; if(y<.45)return .3; return fr(z*1.35)<.3?.78:.5;},[-sd,0,0]));   /* side walls, with a light strip */
@@ -1319,44 +1326,46 @@ function camHangar(){
       P[i]=x+pv[0]; P[i+1]=y+pv[1]; P[i+2]=z+pv[2];}
   };
   objs.push(sub);
-  /* the crew: one template figure (boots, overalls with a bright band, hard hat with a brim), up to three walking at once */
-  var TV=[], TI=[], TK=[], part=[];
-  function fig(p,b){var n0=TV.length/3; camBoxInto(TV,TI,TK,b); for(var k=n0;k<TV.length/3;k++)part.push(p);}
-  [-1,1].forEach(function(s){var p=s<0?1:2, q=s<0?3:4;
-    fig(p,[s*.07-.05,.06,-.055,s*.07+.05,.44,.055,.2]); fig(p,[s*.07-.055,0,-.065,s*.07+.055,.07,.11,.06]);                 /* leg, boot */
-    fig(q,[s*.18-.04,.42,-.05,s*.18+.04,.72,.05,.2]); fig(q,[s*.18-.032,.36,-.035,s*.18+.032,.42,.035,1]);});     /* arm, hand */
-  fig(0,[-.14,.42,-.08,.14,.74,.08,.2]); fig(0,[-.145,.54,-.085,.145,.61,.085,1.5]);                                      /* overalls, bright band */
-  fig(0,[-.06,.74,-.065,.06,.86,.065,1]);                                                                               /* head */
-  fig(0,[-.085,.84,-.095,.085,.93,.095,1.6]); fig(0,[-.105,.835,-.11,.105,.86,.155,1.6]);                                 /* hard hat: crown and brim */
-  var nvT=TV.length/3, ntT=TI.length/3, MAXP=3, crew={P:new Float32Array(MAXP*nvT*3),I:new Uint32Array(MAXP*ntT*3),K:new Float32Array(MAXP*ntT),nt:MAXP*ntT,N:new Float32Array(MAXP*ntT*3),C:new Float32Array(MAXP*ntT*3),S:new Float32Array(MAXP*nvT*3),who:[null,null,null],next:-1,last:0};
-  for(i=0;i<MAXP*ntT*3;i++)crew.I[i]=TI[i%(ntT*3)]+Math.floor(i/(ntT*3))*nvT;
-  for(i=0;i<MAXP*ntT;i++)crew.K[i]=TK[i%ntT];
-  crew.tick=function(t){
-    var P=this.P, w, s, i, k;
-    if(t<this.last){this.who=[null,null,null]; this.next=-1;} this.last=t;                  /* the window was reopened: start afresh */
-    if(this.next<0)this.next=t+2+Math.random()*2;
-    if(t>=this.next){
-      for(s=0;s<MAXP&&this.who[s];s++);
-      if(s<MAXP){var side=Math.random()<.5?-1:1, far=Math.random()<.28, p0=[side*7.25,2.95+Math.random()*.9], p1=[-side*7.25,2.95+Math.random()*.9], W=[(Math.random()-.5)*3.4,far?-1.7-Math.random()*.9:-.7+Math.random()*2.3];
+  /* the crew: a rigged character with its own walk loop (see dc-crew.js for its credit), wearing a
+     hard hat that was added to its head bone. One person at a time: each enters from the side the
+     last one did not, the loop is played at the pace their feet need for the ground they cover,
+     and each new person gets a different shade of hat. */
+  var cd=window.DC_MESH&&DC_MESH.crew, crew={P:new Float32Array(3),I:new Uint32Array(3),K:new Float32Array(1),nt:0,N:new Float32Array(3),C:new Float32Array(3),S:new Float32Array(3),who:null,next:-1,last:0,log:[],tick:function(){}};
+  if(cd){(function(){
+    var bin=atob(cd.b), u8=new Uint8Array(bin.length), i; for(i=0;i<bin.length;i++)u8[i]=bin.charCodeAt(i);
+    var nv=cd.nv, nt=cd.nt, o1=nv*6, o2=o1+nt*6, o3=o2+nv*3; o3+=(4-o3%4)%4;
+    var R=new Int16Array(u8.buffer,0,nv*3), IX=new Uint16Array(u8.buffer,o1,nt*3), JW=new Uint8Array(u8.buffer,o2,nv*3), M=new Float32Array(u8.buffer,o3,cd.nf*cd.nj*12), B=new Float32Array(cd.nj*12), LO=new Float32Array(nv*3), nb=cd.nj*12, hat=[0,0];
+    crew.P=new Float32Array(nv*3); crew.S=new Float32Array(nv*3); crew.I=new Uint32Array(IX); crew.K=new Float32Array(nt); crew.N=new Float32Array(nt*3); crew.C=new Float32Array(nt*3); crew.nt=nt;
+    cd.parts.forEach(function(p){for(i=p[0];i<p[0]+p[1];i++)crew.K[i]=p[2]; if(p[3]===9)hat=[p[0],p[0]+p[1]];});
+    var HATS=[1.75,1.05,.6,.3], lastHat=-1;                                                    /* white, light, mid and dark hats */
+    crew.tick=function(t){
+      var P=this.P, w=this.who, i, j;
+      if(t<this.last){w=this.who=null; this.next=-1;} this.last=t;                            /* the window was reopened: start afresh */
+      if(this.next<0)this.next=t+2+Math.random()*2;
+      if(w&&t-w.t0>=w.dur){w=this.who=null; this.next=t+8+Math.random()*5;}                   /* the wait for the next person starts only once this one has left the picture */
+      if(!w&&t>=this.next){
+        var side=this.prev?-this.prev:(Math.random()<.5?-1:1), far=Math.random()<.28; this.prev=side;       /* never from the side the last person came from */
+        var p0=[side*7.25,2.95+Math.random()*.9], p1=[-side*7.25,2.95+Math.random()*.9], W=[(Math.random()-.5)*3.4,far?-1.7-Math.random()*.9:-.7+Math.random()*2.3];
         if(Math.random()<.2)p1=[side*7.25,p0[1]+(Math.random()<.5?-.5:.5)];                  /* now and then someone turns back the way they came */
-        var c=[2*W[0]-(p0[0]+p1[0])/2,2*W[1]-(p0[1]+p1[1])/2], len=Math.hypot(W[0]-p0[0],W[1]-p0[1])+Math.hypot(p1[0]-W[0],p1[1]-W[1]);
-        this.who[s]={t0:t,p0:p0,p1:p1,c:c,len:len,dur:len/(1.05+Math.random()*1.0),ph:Math.random()*6.283,tall:1.32+Math.random()*.18};}
-      this.next=t+8+Math.random()*5;
-    }
-    for(s=0;s<MAXP;s++){
-      w=this.who[s]; var o=s*nvT*3;
-      if(w&&t-w.t0>=w.dur)w=this.who[s]=null;
-      if(!w){for(i=0;i<nvT*3;i++)P[o+i]=i%3===1?-60:0; continue;}
+        var c=[2*W[0]-(p0[0]+p1[0])/2,2*W[1]-(p0[1]+p1[1])/2], len=Math.hypot(W[0]-p0[0],W[1]-p0[1])+Math.hypot(p1[0]-W[0],p1[1]-W[1]), tall=1.3+Math.random()*.22, h;
+        do{h=Math.floor(Math.random()*HATS.length);}while(h===lastHat); lastHat=h; for(i=hat[0];i<hat[1];i++)this.K[i]=HATS[h];
+        w=this.who={t0:t,p0:p0,p1:p1,c:c,len:len,dur:len/((.78+Math.random()*.4)*tall),ph:Math.random(),tall:tall,side:side,hat:h};
+        this.log.push((side<0?'left':'right')+'/hat'+h); this.next=1e9;
+      }
+      if(!w){P.fill(0); for(i=1;i<nv*3;i+=3)P[i]=-60; return;}
       var u=(t-w.t0)/w.dur, v=1-u, px=v*v*w.p0[0]+2*u*v*w.c[0]+u*u*w.p1[0], pz=v*v*w.p0[1]+2*u*v*w.c[1]+u*u*w.p1[1];
       var hx=2*v*(w.c[0]-w.p0[0])+2*u*(w.p1[0]-w.c[0]), hz=2*v*(w.c[1]-w.p0[1])+2*u*(w.p1[1]-w.c[1]), hl=Math.hypot(hx,hz)||1; hx/=hl; hz/=hl;
-      var ph=w.ph+u*w.len*7.5, sw=Math.sin(ph)*.55, bob=Math.abs(Math.cos(ph))*.012, H=w.tall;
-      for(i=0;i<nvT;i++){
-        var x=TV[i*3], y=TV[i*3+1], z=TV[i*3+2], p=part[i];
-        if(p){var py=p<3?.44:.72, an=(p===1||p===4?sw:-sw)*(p<3?1:.7), yy=y-py, c2=Math.cos(an), s2=Math.sin(an); y=py+yy*c2+z*s2; z=z*c2-yy*s2;}
-        P[o+i*3]=px+(x*hz+z*hx)*H; P[o+i*3+1]=(y+bob)*H; P[o+i*3+2]=pz+(-x*hx+z*hz)*H;
+      var H=w.tall, f=((w.ph+u*w.len/(cd.stride*H))%1)*cd.nf, f0=Math.floor(f)%cd.nf, f1=(f0+1)%cd.nf, k=f-Math.floor(f);
+      for(i=0;i<nb;i++)B[i]=M[f0*nb+i]+(M[f1*nb+i]-M[f0*nb+i])*k;                              /* the pose between two frames of the walk loop */
+      for(i=0;i<nv;i++){
+        var x=R[i*3], y=R[i*3+1], z=R[i*3+2], ja=JW[i*3]*12, jb=JW[i*3+1]*12, wa=JW[i*3+2]/255, wb=1-wa;
+        var lx=wa*(B[ja]*x+B[ja+1]*y+B[ja+2]*z+B[ja+3])+wb*(B[jb]*x+B[jb+1]*y+B[jb+2]*z+B[jb+3]),
+            ly=wa*(B[ja+4]*x+B[ja+5]*y+B[ja+6]*z+B[ja+7])+wb*(B[jb+4]*x+B[jb+5]*y+B[jb+6]*z+B[jb+7]),
+            lz=wa*(B[ja+8]*x+B[ja+9]*y+B[ja+10]*z+B[ja+11])+wb*(B[jb+8]*x+B[jb+9]*y+B[jb+10]*z+B[jb+11]);
+        P[i*3]=px+(lx*hz+lz*hx)*H; P[i*3+1]=ly*H; P[i*3+2]=pz+(-lx*hx+lz*hz)*H;
       }
-    }
-  };
+    };
+  })();}
   objs.push(crew);
   return {objs:objs,pos:[0,3.05,3.45],at:[0,1.8,-.4],pan:.11,amb:.34,dif:.72,sun:[.18,.93,.32],fogK:.03,fogC:.1,dry:1,crew:crew,
     bg:function(){return .04;},
@@ -1440,11 +1449,11 @@ function camDraw(sc,t,buf){
       var area=(bx-ax)*(gy-ay)-(by-ay)*(gx-ax); if(!area)continue;
       var x0=Math.max(0,Math.floor(Math.min(ax,bx,gx))), x1=Math.min(W-1,Math.ceil(Math.max(ax,bx,gx))), y0=Math.max(0,Math.floor(Math.min(ay,by,gy))), y1=Math.min(H-1,Math.ceil(Math.max(ay,by,gy)));
       if(x1<x0||y1<y0)continue;
-      var inv=1/area, x, y;
+      var inv=1/area, x, y, zb=o.bias||0;                    /* a bias lets a thin inlay win over the floor it lies on */
       for(y=y0;y<=y1;y++){var qy=y+.5;
         for(x=x0;x<=x1;x++){var qx=x+.5, w0=((bx-qx)*(gy-qy)-(by-qy)*(gx-qx))*inv, w1=((gx-qx)*(ay-qy)-(gy-qy)*(ax-qx))*inv, w2=1-w0-w1;
           if(w0<0||w1<0||w2<0)continue;
-          var dd=w0*az+w1*bz+w2*gz, j=y*W+x; if(dd<z[j]){z[j]=dd; cb[j]=sh;}
+          var dd=w0*az+w1*bz+w2*gz-zb, j=y*W+x; if(dd<z[j]){z[j]=dd; cb[j]=sh;}
         }}
     }
   }
@@ -1541,7 +1550,7 @@ function camFeed(){
     view=b.getAttribute('data-cam'); [].forEach.call(body.querySelectorAll('[data-cam]'),function(x){x.setAttribute('aria-pressed',x===b?'true':'false');});
     swUntil=performance.now()+(still?0:450); loop.done=false; labels(); puffs.length=0; ev=null; nextEv=-1;
   });
-  window.__cam={frame:frame,set:function(v){view=v; labels();},scenes:camScenes,crew:function(){return camScenes.hangar.crew.who.map(function(w){return w&&{t0:w.t0,dur:w.dur,len:w.len,x0:w.p0[0],x1:w.p1[0]};});},log:function(){return {ev:ev&&{dur:ev.dur,amt:ev.amt,s0:ev.s0,s1:ev.s1,x0:ev.x0,y0:ev.y0,x1:ev.x1,y1:ev.y1},next:nextEv,puffs:puffs.length};}};
+  window.__cam={frame:frame,set:function(v){view=v; labels();},scenes:camScenes,crew:function(){var c=camScenes.hangar.crew, w=c.who; return {who:w&&{t0:w.t0,dur:w.dur,len:w.len,x0:w.p0[0],x1:w.p1[0],tall:w.tall,hat:w.hat},next:c.next,sides:c.log.join(' '),t:(performance.now()-t0)/1000};},obj:function(){return camScenes.hangar.crew;},log:function(){return {ev:ev&&{dur:ev.dur,amt:ev.amt,s0:ev.s0,s1:ev.s1,x0:ev.x0,y0:ev.y0,x1:ev.x1,y1:ev.y1},next:nextEv,puffs:puffs.length};}};
 }
 $('livecam').addEventListener('click',camFeed);
 [].forEach.call(document.querySelectorAll('[data-model]'),function(b){
