@@ -405,7 +405,7 @@ function drawBuoy(b,i,t){
   disc(cx,cy,R+6,2,(t*2)|0); disc(cx,cy,R+5,0); disc(cx,cy,R+4,1); disc(cx,cy,R+2,0); disc(cx,cy,R,1);
   glyph(b.icon,cx-7,cy-7,1,0,0,0);
 }
-function drawLabel(b){                 /* the name appears only on hover, focus or first tap */
+function drawLabel(b){                 /* with a mouse the name appears on hover or focus; on touch screens all names are always shown */
   for(var j=0;j<b.lines.length;j++)label(b.lines[j],Math.round(b.x),b.ly+j*9,true);
 }
 
@@ -507,7 +507,8 @@ function frame(t,dt){
   drawTurtle();
   drawTitle(wt);
   for(i=0;i<buoys.length;i++)drawBuoy(buoys[i],i,wt);
-  if(hot>=0&&buoys[hot])drawLabel(buoys[hot]);
+  if(allNames){for(var bi=0;bi<buoys.length;bi++)drawLabel(buoys[bi]);}          /* touch screens cannot hover, so every name is always shown */
+  else if(hot>=0&&buoys[hot])drawLabel(buoys[hot]);
   for(var n=o32.length,j=0;j<n;j++){var s=lut[j]; o32[j]=s<0?0:pal[(buf[s]<<2)|shade[j]];}
   ctx.putImageData(img,0,0);
 }
@@ -527,15 +528,14 @@ window.addEventListener('pointerup',function(e){if(e.pointerType!=='mouse')ptr.r
 document.documentElement.addEventListener('pointerleave',function(){ptr.on=false;});
 window.addEventListener('blur',function(){ptr.on=false;});
 var touch=false, tapAt=-1e9;
+var allNames=!!(window.matchMedia&&(matchMedia('(hover: none)').matches||matchMedia('(pointer: coarse)').matches));
+window.addEventListener('pointerdown',function(e){if(e.pointerType==='touch')allNames=true;},{passive:true,capture:true});
 links.forEach(function(a,i){
   a.addEventListener('pointerdown',function(e){touch=e.pointerType!=='mouse'; if(touch)tapAt=performance.now();});
   a.addEventListener('pointerenter',function(e){if(e.pointerType==='mouse')hot=i;});
   a.addEventListener('pointerleave',function(e){if(e.pointerType==='mouse'&&document.activeElement!==a)hot=-1;});
   a.addEventListener('focus',function(){if(performance.now()-tapAt>700)hot=i;});
   a.addEventListener('blur',function(){hot=-1;});
-  a.addEventListener('click',function(e){            /* on touch the first tap names the buoy, the second opens it */
-    if(touch&&hot!==i){e.preventDefault();hot=i;}
-  });
 });
 window.addEventListener('pageshow',function(){hot=-1;});
 
