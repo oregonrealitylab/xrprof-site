@@ -83,6 +83,17 @@ section>p,.lead,.stack>p{max-width:65ch}
 .kind{flex:none;width:36px;height:36px;border-radius:50%;background:var(--ink);color:var(--water);display:grid;place-items:center;
   box-shadow:0 0 0 2px var(--water),0 0 0 4px var(--ink);margin:4px 4px 0 0}
 .kinds{flex:none;display:flex;gap:6px}
+.kind[data-tip]{position:relative;cursor:help}
+.kind[data-tip]::after{content:attr(data-tip);position:absolute;left:50%;bottom:calc(100% + 9px);transform:translate(-50%,4px);background:var(--ink);color:var(--water);
+  border:2px solid var(--water);box-shadow:0 0 0 2px var(--ink);padding:3px 8px;font:700 12px/1.3 var(--display,monospace);letter-spacing:.1em;text-transform:uppercase;white-space:nowrap;
+  opacity:0;pointer-events:none;transition:opacity .12s,transform .12s;z-index:5}
+.kind[data-tip]::before{content:"";position:absolute;left:50%;bottom:calc(100% + 1px);width:8px;height:8px;background:var(--ink);transform:translate(-50%,4px) rotate(45deg);opacity:0;pointer-events:none;transition:opacity .12s,transform .12s;z-index:4}
+.kind[data-tip]:hover::after,.kind[data-tip]:focus::after{opacity:1;transform:translate(-50%,0)}
+.kind[data-tip]:hover::before,.kind[data-tip]:focus::before{opacity:1;transform:translate(-50%,0) rotate(45deg)}
+.kind[data-tip]:focus{outline:none}
+.kind[data-tip]:focus-visible{outline:2px dashed var(--ink);outline-offset:3px}
+.kinds .kind[data-tip]:last-child::after,.head>.kind[data-tip]::after{left:auto;right:-4px;transform:translate(0,4px)}
+.kinds .kind[data-tip]:last-child:hover::after,.kinds .kind[data-tip]:last-child:focus::after,.head>.kind[data-tip]:hover::after,.head>.kind[data-tip]:focus::after{transform:translate(0,0)}
 .kind svg{width:24px;height:24px;display:block}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .key{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:10px 24px;font-family:var(--display);font-size:14px;letter-spacing:.08em;text-transform:uppercase}
