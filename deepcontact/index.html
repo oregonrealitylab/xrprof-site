@@ -184,6 +184,24 @@ html.win-open{overflow:hidden}
 .cam-screen:focus-visible{outline:2px dashed var(--ink);outline-offset:4px}
 .cam-screen.shake{animation:camshake .34s linear}
 @keyframes camshake{0%{transform:translate(0,0)}15%{transform:translate(-5px,3px)}30%{transform:translate(4px,-4px)}45%{transform:translate(-3px,-2px)}60%{transform:translate(3px,3px)}80%{transform:translate(-1px,1px)}100%{transform:translate(0,0)}}
+/* ---------- Terms of Service and Privacy Policy windows ---------- */
+.legal-row{display:flex;gap:12px;margin-top:18px}
+.legal-row .btn{cursor:pointer;white-space:nowrap}
+@media (max-width:440px){.legal-row{gap:8px}.legal-row .btn{flex:1 1 0;padding-left:6px;padding-right:6px;font-size:12px;letter-spacing:.06em;text-align:center}}
+.legal{display:flex;flex-direction:column;gap:12px;font-size:16px;line-height:1.55}
+.legal h4{font-family:var(--display);font-weight:700;font-size:17px;letter-spacing:.08em;text-transform:uppercase;margin-top:10px;padding-top:12px;border-top:2px solid var(--ink)}
+.legal h4 span{display:inline-block;min-width:1.9em;padding:0 5px;margin-right:6px;background:var(--ink);color:var(--water);text-align:center}
+.legal-meta{font-family:var(--display);font-size:13px;letter-spacing:.08em;text-transform:uppercase;opacity:.8}
+.legal ul{display:flex;flex-direction:column;gap:8px;padding-left:22px;list-style:square}
+.legal a{color:inherit;text-decoration:underline;text-underline-offset:3px}
+.legal a:hover,.legal a:focus-visible{background:var(--ink);color:var(--water);outline:none}
+.legal table{width:100%;border-collapse:collapse;font-size:15px}
+.legal th,.legal td{border:2px solid var(--ink);padding:8px 10px;text-align:left;vertical-align:top}
+.legal thead th{background:var(--ink);color:var(--water);font-family:var(--display);letter-spacing:.08em;text-transform:uppercase;font-size:13px}
+.legal tbody th{font-weight:700;width:28%}
+.legal mark{background:none;color:inherit;border:2px dashed var(--ink);padding:0 5px}
+.legal-end{font-family:var(--display);font-size:13px;letter-spacing:.14em;text-transform:uppercase;text-align:center;opacity:.7;padding-top:8px}
+@media (max-width:560px){.legal table,.legal tbody,.legal tr,.legal th,.legal td{display:block;width:auto}.legal thead{display:none}.legal tbody th{border-bottom:0;width:auto}.legal tr+tr{margin-top:8px}}
 /* ---------- Welcome video ---------- */
 .btn.big{font-size:clamp(17px,2.6vw,22px);padding:14px 26px;cursor:pointer}
 .film{position:relative;align-self:center;width:min(100%,56vh,520px);aspect-ratio:1;border:2px solid var(--ink);background:var(--void);cursor:pointer;overflow:hidden}
@@ -258,9 +276,143 @@ html.win-open{overflow:hidden}
         <h1 id="title" tabindex="-1">Deep Contact</h1>
         <!-- EDIT: the tagline. -->
         <p class="lead">Welcome to Thallas Corp. Aquarius Research Base, a state-of-the-art deep-sea research facility. You&rsquo;ll be using the latest in wearable AR technology - SPECS - to embark on your mission. Please review the expedition materials before transiting to base.</p>
+        <div class="legal-row"><button type="button" class="btn" data-legal="terms">Terms of Service</button><button type="button" class="btn" data-legal="privacy">Privacy Policy</button></div>
       </div>
       <div class="frame"><img src="dc-key.png" width="504" height="504" alt="Deep Contact key art: a submersible with glowing lamps between two tentacles, in pixel art"></div>
     </section>
+
+    <!-- EDIT: the full text of the two legal documents, shown in pop-up windows. -->
+    <template id="legal-terms">
+<p class="kick">Deep Contact</p><h3>Terms of Service</h3><p class="legal-meta">Effective September 1<sup>st</sup>, 2026 · Published by XRPROF</p>
+<p>See also our <a href="#" data-legal="privacy">Privacy Policy</a>.</p>
+<h4><span>1</span> Agreement to these terms</h4>
+<p>These Terms of Service ("Terms") are an agreement between you and XRPROF ("we," "us") covering your use of <em>Deep Contact</em>, an augmented-reality narrative experience (the "Lens") for Snap Spectacles, including its story content, characters, artwork, audio, software, and any updates. By launching or playing the Lens you agree to these Terms and to our <a href="#" data-legal="privacy">Privacy Policy</a>. If you do not agree, do not use the Lens.</p>
+<h4><span>2</span> Eligibility</h4>
+<p>You must meet the minimum age and account requirements set by Snap Inc. for Spectacles and Snap's services, and in any case must be at least 13 years old. If you are under the age of majority where you live, you may use the Lens only with the consent of a parent or guardian who agrees to these Terms on your behalf. <em>Deep Contact</em> includes a science-fiction thriller storyline with themes of corporate wrongdoing and peril to a living creature; it is intended for teen and adult audiences.</p>
+<h4><span>3</span> Your license to use the Lens</h4>
+<p>We grant you a personal, limited, non-exclusive, non-transferable, revocable license to play the Lens on a compatible Spectacles device for your own non-commercial entertainment. You may not copy, modify, reverse-engineer, decompile, extract assets from, redistribute, sell, rent, or create derivative works from the Lens, except where the law permits regardless of this restriction. Snap's Lens platform may allow you to capture and share recordings of your play; you may share those recordings for personal, non-commercial purposes provided you do not misrepresent them as official content or remove attribution to <em>Deep Contact</em>.</p>
+<h4><span>4</span> Play safely</h4>
+<p><em>Deep Contact</em> is designed as a seated or standing tabletop experience. Augmented reality overlays virtual content on the real world and can divert your attention from your surroundings. You are responsible for your own safety and for the safety of others near you. In particular:</p>
+<ul>
+<li>Play in a clear, well-lit indoor space with a stable surface for the virtual set. Make sure there is nothing you could trip over, knock down, or bump into within arm's reach.</li>
+<li>Some sequences ask you to hold still, lean in, or reach toward virtual objects. Move carefully; virtual objects have no physical presence and cannot support you.</li>
+<li>Do not play while walking, driving, cycling, near stairs, water, or traffic, or while operating machinery.</li>
+<li>The Lens uses lighting effects, motion, and spatial audio. Stop immediately if you experience dizziness, nausea, eye strain, headache, disorientation, or discomfort, and rest before resuming. Consult a doctor before playing if you have a history of seizures, photosensitivity, or conditions affected by visual stimulation.</li>
+<li>Take regular breaks. Follow all safety guidance published by Snap for Spectacles.</li>
+</ul>
+<p>To the fullest extent permitted by law, we are not responsible for injury, property damage, or loss arising from your failure to follow this guidance or from your physical surroundings while playing.</p>
+<h4><span>5</span> AI-generated dialogue</h4>
+<p>Characters in <em>Deep Contact</em>, including the octopus and the onboard AI guide, respond to your voice using a third-party artificial-intelligence language model accessed through Snap's Remote Service Gateway. This means:</p>
+<ul>
+<li>Character dialogue is generated in real time and is not scripted word-for-word. Responses may be unexpected, inaccurate, inconsistent with earlier dialogue, or occasionally inappropriate despite our safeguards. We do not review generated dialogue before it is spoken.</li>
+<li>Everything the characters say is fiction, delivered in character. It is not factual, scientific, medical, legal, financial, or safety advice, and you should not rely on it as such. The octopus is not a real animal and the marine science depicted is dramatized.</li>
+<li>We may adjust the character's personality, knowledge base, and behavior rules between updates without notice.</li>
+</ul>
+<p>If a character says something you find harmful or offensive, please tell us using the contact details in Section 16 so we can improve the experience.</p>
+<h4><span>6</span> Acceptable use</h4>
+<p>When using the Lens you agree not to:</p>
+<ul>
+<li>attempt to manipulate the AI characters into producing hateful, harassing, sexually explicit, violent, or otherwise harmful content, or content that violates the rights of others;</li>
+<li>use the Lens to harass, threaten, or record others without consent, or in any way that violates applicable law or Snap's Community Guidelines and Terms of Service;</li>
+<li>interfere with, probe, overload, or attempt to gain unauthorized access to the Lens, its cloud services, or the services of Snap or our providers;</li>
+<li>use automated tools, scripts, or modified devices to access the Lens or its back-end services;</li>
+<li>misrepresent your affiliation with us, the University of Oregon, or Snap.</li>
+</ul>
+<p>We may suspend or block access to the Lens's online features for anyone who violates these Terms.</p>
+<h4><span>7</span> Your voice input</h4>
+<p>When you speak to a character, your words are transcribed and used to generate a response, as described in our <a href="#" data-legal="privacy">Privacy Policy</a>. You retain any rights you have in what you say. You grant us a non-exclusive, worldwide, royalty-free license to process your transcribed input, and to use de-identified transcripts and interaction data, to operate, debug, improve, and study the Lens. You are responsible for what you say to characters; please do not share personal, financial, or health information, or anything you do not have the right to share.</p>
+<h4><span>8</span> Our intellectual property</h4>
+<p><em>Deep Contact</em>, its title, story, characters (including Quark, Theodore Givens, Dr. Flores, and the creature), Thallas Corp and its branding, dialogue, 3D models, animation, visual design, sound design, music, and code are owned by us or our licensors and are protected by copyright, trademark, and other laws. Nothing in these Terms transfers ownership to you. AI-generated dialogue produced during your play is part of the Lens experience; to the extent any rights arise in it, you assign them to us so that we can continue to develop the story consistently. Feedback and suggestions you send us may be used without obligation to you.</p>
+<h4><span>9</span> Snap and third-party services</h4>
+<p>The Lens runs on Snap's Spectacles hardware and platform and depends on services operated by Snap (including speech recognition, the Remote Service Gateway, and Snap Cloud storage) and by third-party AI providers. Your use of Spectacles and Snap's services is governed by Snap's <a href="https://www.snap.com/terms" target="_blank" rel="noopener">Terms of Service</a>, <a href="https://values.snap.com/privacy/privacy-policy" target="_blank" rel="noopener">Privacy Policy</a>, and Community Guidelines. We do not control these services and are not responsible for their availability, accuracy, or conduct. Snap is not a party to these Terms and has no obligation to you under them.</p>
+<h4><span>10</span> Changes and availability</h4>
+<p><em>Deep Contact</em> is an evolving creative work. We may update, change, or remove content and features, add or change providers, or discontinue the Lens or its online features at any time without liability to you. Online features, including voice dialogue and progress saving, require an internet connection and depend on third-party services that may be interrupted. We may revise these Terms from time to time by posting the updated version at this URL and updating the effective date; continued use after a change means you accept the revised Terms.</p>
+<h4><span>11</span> Disclaimer of warranties</h4>
+<p>THE LENS IS PROVIDED "AS IS" AND "AS AVAILABLE." TO THE FULLEST EXTENT PERMITTED BY LAW, WE DISCLAIM ALL WARRANTIES, EXPRESS OR IMPLIED, INCLUDING WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, NON-INFRINGEMENT, AND ANY WARRANTY THAT THE LENS WILL BE UNINTERRUPTED, ERROR-FREE, OR THAT AI-GENERATED CONTENT WILL BE ACCURATE OR APPROPRIATE. SOME JURISDICTIONS DO NOT ALLOW THE EXCLUSION OF CERTAIN WARRANTIES, SO SOME OF THESE EXCLUSIONS MAY NOT APPLY TO YOU.</p>
+<h4><span>12</span> Limitation of liability</h4>
+<p>TO THE FULLEST EXTENT PERMITTED BY LAW, WE AND OUR COLLABORATORS, LICENSORS, AND SERVICE PROVIDERS WILL NOT BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, OR PUNITIVE DAMAGES, OR FOR ANY LOSS OF DATA, PROFITS, OR GOODWILL, ARISING FROM OR RELATED TO YOUR USE OF THE LENS, EVEN IF WE HAVE BEEN ADVISED OF THE POSSIBILITY OF SUCH DAMAGES. NOTHING IN THESE TERMS LIMITS LIABILITY THAT CANNOT BE LIMITED UNDER APPLICABLE LAW.</p>
+<h4><span>13</span> Indemnity</h4>
+<p>You agree to defend and hold us harmless from claims, damages, and expenses (including reasonable legal fees) arising from your violation of these Terms, your misuse of the Lens, or your violation of any law or the rights of a third party while using the Lens.</p>
+<h4><span>14</span> Governing law and disputes</h4>
+<p>These Terms are governed by the laws of the State of Oregon and the United States, without regard to conflict-of-law rules. Any dispute that cannot be resolved informally will be brought in the state or federal courts located in Multnomah County, Oregon, and you consent to their jurisdiction. If you live in a jurisdiction that gives you mandatory consumer protections or a right to bring claims in your local courts, nothing in this section removes those rights.</p>
+<h4><span>15</span> General</h4>
+<p>These Terms, together with the Privacy Policy, are the entire agreement between you and us regarding the Lens. If any provision is found unenforceable, the rest remains in effect. Our failure to enforce a provision is not a waiver. You may not assign these Terms; we may assign them to a successor who takes over the Lens. Sections 5, 7, 8, and 11 through 15 survive any termination of your use.</p>
+<h4><span>16</span> Contact</h4>
+<p>Questions about these Terms can be sent to:</p>
+<p>Daniel Pimentel</p>
+<p>Pimend3051@gmail.com</p>
+    </template>
+    <template id="legal-privacy">
+<p class="kick">Deep Contact</p><h3>Privacy Policy</h3><p class="legal-meta">Effective September 1<sup>st</sup>, 2026 · Published by XRPROF</p>
+<p>See also our <a href="#" data-legal="terms">Terms of Service</a>.</p>
+<h4><span>1</span> Who we are and what this covers</h4>
+<p><em>Deep Contact</em> is a tabletop, narrative augmented-reality experience (a "Lens") built for Snap Spectacles. You play a marine biologist on your first day aboard a deep-sea research station, and the story unfolds through voice, gaze, and hand interaction with characters including an onboard AI guide and an intelligent octopus.</p>
+<p>This Privacy Policy explains what information the Lens processes, why, and the choices you have. It is published by XRPROF ("we," "us"), the developer of <em>Deep Contact</em>. It applies only to the Lens itself, not to the Spectacles device, the Spectacles app, or Snapchat, which are governed by Snap Inc.'s own policies (see Section 2).</p>
+<h4><span>2</span> Snap's role</h4>
+<p><em>Deep Contact</em> runs on Snap's Spectacles platform and is distributed through Snap's Lens ecosystem. Snap operates the device, its sensors, and the platform services the Lens depends on. Snap's <a href="https://values.snap.com/privacy/privacy-policy" target="_blank" rel="noopener">Privacy Policy</a> and its <a href="https://values.snap.com/privacy/privacy-policy/spectacles-supplemental-privacy-policy" target="_blank" rel="noopener">Spectacles Supplemental Privacy Policy</a> describe what Snap collects when you use Spectacles and any Lens, including how the device processes camera imagery, hand position, voice, and your physical surroundings. We do not control that processing.</p>
+<p>In particular, several capabilities the Lens relies on are provided and processed by Snap rather than by us:</p>
+<ul>
+<li><strong>Camera and world tracking.</strong> Spectacles use the cameras to understand the room and anchor the story's virtual set to your table. The Lens does not receive, record, or transmit camera images. That imagery is processed on the device by Snap's software.</li>
+<li><strong>Hand and gaze tracking.</strong> The Lens receives hand pose and gaze signals from the device so you can point, pinch, and look at objects in the scene. We use these signals only in the moment to drive gameplay; the Lens does not store them.</li>
+<li><strong>Speech recognition.</strong> When you speak to a character, Snap's speech-to-text service converts your voice to a text transcript on our behalf. Snap's policies govern how audio is handled by that service.</li>
+<li><strong>Remote Service Gateway.</strong> The Lens reaches the AI language model that generates character dialogue through Snap's Remote Service Gateway, a Snap-operated bridge to third-party AI providers.</li>
+</ul>
+<h4><span>3</span> Information the Lens processes</h4>
+<p>You do not create an account with us, and we do not ask for your name, email address, phone number, or payment information. The information below is what the Lens itself handles while you play.</p>
+<table>
+
+<thead><tr><th scope="col">Category</th><th scope="col">Details</th></tr></thead><tbody><tr><th scope="row">Voice transcripts</th><td>Text transcripts of what you say to characters during dialogue moments. These are needed to generate a response. <mark>Confirm: are transcripts stored after the session, or discarded immediately?</mark></td></tr><tr><th scope="row">Character responses</th><td>The dialogue the AI character generates in reply to you, used to animate and voice the character.</td></tr><tr><th scope="row">Gameplay progress</th><td>Which act you are in, puzzles solved, clues discovered, and choices made, so the story can continue where you left off. <mark>Confirm: saved on-device only, or synced to Snap Cloud?</mark></td></tr><tr><th scope="row">Interaction events</th><td>Non-identifying events such as time spent in each act, which objects you interacted with, and whether a sequence was completed or failed. Used to find bugs and improve pacing.</td></tr><tr><th scope="row">Device and session information</th><td>Device type, Lens version, language setting, and a random session identifier generated when you launch the Lens. Snap's platform may also share a pseudonymous identifier with the Lens; we do not link it to your identity.</td></tr><tr><th scope="row">Language preference</th><td>If you use in-Lens translation, the language you select so dialogue can be delivered in that language.</td></tr></tbody>
+</table>
+<p>The Lens does <strong>not</strong> collect your precise location, contacts, photos, or biometric identifiers, and it does not record or store camera video or raw audio.</p>
+<h4><span>4</span> Voice and AI-generated dialogue</h4>
+<p>Conversation is central to <em>Deep Contact</em>. When you speak to a character, the following happens:</p>
+<ul>
+<li>Snap's speech-to-text service converts your speech into text.</li>
+<li>The Lens combines that text with story context (for example, which clues you have found and the character's personality rules) and sends it, through Snap's Remote Service Gateway, to a third-party AI language model provider <mark>e.g., OpenAI and/or Google Gemini — name the provider(s) you actually use</mark>.</li>
+<li>The model returns dialogue, which the Lens voices and animates in the scene.</li>
+</ul>
+<p>Only the transcript and story context are sent, never audio, camera imagery, or hand data. We do not include your name or any account information in these requests. The AI provider processes the text to generate a response under its own terms, and Snap's Remote Service Gateway sits between the Lens and that provider.</p>
+<p>Because anything you say can be transcribed and sent for processing, <strong>please avoid sharing personal, financial, or health information with characters.</strong> The characters are fictional and their responses are generated by software; they are not a source of factual, medical, or safety advice.</p>
+<h4><span>5</span> How we use information</h4>
+<p>We use the information described above to:</p>
+<ul>
+<li>run the experience — anchor the scene, respond to your hands, gaze, and voice, and generate character dialogue;</li>
+<li>save your progress so you can return to the story;</li>
+<li>deliver dialogue in your chosen language;</li>
+<li>understand how the Lens is being played so we can fix bugs, balance difficulty, and improve the narrative;</li>
+<li>comply with law and enforce our <a href="#" data-legal="terms">Terms of Service</a>.</li>
+</ul>
+<p>We do not use your information for advertising, and we do not sell it or share it for cross-context behavioral advertising.</p>
+<h4><span>6</span> When we share information</h4>
+<p>We share information only in these cases:</p>
+<ul>
+<li><strong>Snap Inc.</strong> As the platform operator, Snap processes device sensor data, speech recognition, and the Remote Service Gateway as described in Section 2, and may provide us with aggregate Lens analytics.</li>
+<li><strong>AI language model providers.</strong> Voice transcripts and story context are sent to <mark>provider name(s)</mark> via Snap's Remote Service Gateway to generate character dialogue (Section 4).</li>
+<li><strong>Cloud storage.</strong> <mark>If applicable:</mark> Gameplay progress, interaction events, and <mark>conversation logs</mark> are stored with Snap Cloud (powered by Supabase), acting as our infrastructure provider.</li>
+<li><strong>Legal requirements.</strong> If required by law, subpoena, or to protect the safety and rights of players or others.</li>
+<li><strong>Business transfers.</strong> If <em>Deep Contact</em> is transferred to another developer or organization, this policy will continue to apply to any information already collected until it is updated.</li>
+</ul>
+<h4><span>7</span> Your choices and rights</h4>
+<ul>
+<li><strong>Microphone and voice.</strong> You control microphone permission through Spectacles. If you decline, voice interaction will not work, though you may be able to progress using gaze and hand input where the story allows.</li>
+<li><strong>Camera and hand tracking.</strong> These are managed by Spectacles at the device level and are required for any Lens to run.</li>
+<li><strong>Progress and stored data.</strong> You can ask us to delete your saved progress and any stored transcripts by contacting us (Section 12). Because we do not hold your name or account, please include the session identifier shown in the Lens's settings screen <mark>if you expose one</mark> so we can locate your data.</li>
+<li><strong>Access, correction, deletion, portability, and objection.</strong> Depending on where you live (including the EU/UK, California, and other U.S. states with privacy laws), you may have the right to access, correct, delete, or receive a copy of your personal information, and to object to or restrict certain processing. We honor these requests for the data we hold and will respond within the time required by applicable law. You will not be discriminated against for exercising these rights.</li>
+<li><strong>Snap data.</strong> For data held by Snap, including your Snapchat account and device data, use the controls in the Spectacles app or contact Snap.</li>
+</ul>
+<h4><span>8</span> Children</h4>
+<p><em>Deep Contact</em> is not directed to children under 13, and we do not knowingly collect personal information from anyone under 13. Spectacles and Snap's services carry their own minimum age requirements, which also apply. If you believe a child under 13 has provided information to us, contact us and we will delete it.</p>
+<h4><span>9</span> Security</h4>
+<p>Data in transit between the Lens, Snap's services, and our cloud storage is encrypted. Stored data is access-controlled and held by providers with industry-standard security practices. No system is perfectly secure, so we cannot guarantee absolute protection, but we design the Lens to hold as little information as the experience needs.</p>
+<h4><span>10</span> International users</h4>
+<p>We are based in the United States and our providers process data in the United States and other countries. If you use the Lens from outside the U.S., your information will be transferred to and processed in the U.S. under this policy and, where required, under appropriate transfer safeguards.</p>
+<h4><span>11</span> Changes to this policy</h4>
+<p>We may update this policy as the Lens evolves, for example if we add new features or change providers. We will post the updated version at this URL and revise the effective date above. Material changes will also be noted in the Lens's release notes or opening screen where practical.</p>
+<h4><span>12</span> Contact</h4>
+<p>Questions, requests, or concerns about this policy can be sent to:</p>
+<p>Daniel Pimentel</p>
+<p>Pimend3051@gmail.com</p>
+    </template>
 
     <!-- ============ Aquarius Research Base ============ -->
     <section id="base">
@@ -1646,6 +1798,16 @@ function camFeed(){
   window.__cam={knock:knock,fishes:function(){var f=camScenes.base.fish, c=f.cam; return f.list.map(function(q){return {d:Math.hypot(q.x-c[0],q.yy-c[1],q.z-c[2]),call:q.call>curT,sp:q.sp};});},state:function(){return {t:curT,blot:blot,ready:blotReady,look:camScenes.hangar.crew.look,shake:shakeE};},frame:frame,set:function(v){view=v; labels();},scenes:camScenes,crew:function(){var c=camScenes.hangar.crew, w=c.who; return {who:w&&{t0:w.t0,dur:w.dur,len:w.len,x0:w.p0[0],x1:w.p1[0],tall:w.tall,hat:w.hat},next:c.next,sides:c.log.join(' '),t:(performance.now()-t0)/1000};},obj:function(){return camScenes.hangar.crew;},log:function(){return {ev:ev&&{dur:ev.dur,amt:ev.amt,s0:ev.s0,s1:ev.s1,x0:ev.x0,y0:ev.y0,x1:ev.x1,y1:ev.y1},next:nextEv,puffs:puffs.length};}};
 }
 $('livecam').addEventListener('click',camFeed);
+
+/* ---------- Terms of Service and Privacy Policy ---------- */
+function legalWin(which){
+  var tp=$('legal-'+which); if(!tp)return;
+  var body=document.createElement('div'); body.className='legal'; body.appendChild(tp.content.cloneNode(true));
+  var end=document.createElement('p'); end.className='legal-end'; end.textContent='// End of document //'; body.appendChild(end);
+  openWin('Thallas Corp // '+(which==='terms'?'Terms of Service':'Privacy Policy'),body);
+  back.querySelector('.win-body').setAttribute('tabindex','0');                    /* so the keyboard can scroll the text */
+}
+document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-legal]'); if(b){e.preventDefault(); legalWin(b.getAttribute('data-legal'));}});
 [].forEach.call(document.querySelectorAll('[data-model]'),function(b){
   b.addEventListener('click',function(){
     [].forEach.call(document.querySelectorAll('[data-model]'),function(o){o.setAttribute('aria-pressed',o===b?'true':'false');});
