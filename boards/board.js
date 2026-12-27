@@ -17,6 +17,7 @@ const SHAPES = [
 ];
 const COLOR_NAMES = ['red','orange','yellow','green','mint','blue','indigo','purple','pink','white'];
 const MAX_NAME = 8, MAX_TEXT = 200, MIN = 90, MAX = 520, MIN_IMG = 60, MAX_IMG = 900, MAX_COMMENTS = 50;
+const VID_BAR = 34, MIN_VID = 200;
 const NORMAL = [[0, -1], [1, 0], [0, 1], [-1, 0]]; // connector sides: top, right, bottom, left
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -42,6 +43,7 @@ function icon(shape, color, px) {
 const glyph = (rows) => '<svg viewBox="0 0 7 7" shape-rendering="crispEdges" aria-hidden="true">' + bitmap(rows, 0) + '</svg>';
 const UP = glyph(['...#...', '..###..', '.#####.', '#######', '...#...', '...#...', '...#...']);
 const BUBBLE = glyph(['#######', '#######', '#######', '#######', '#######', '.##....', '.#.....']);
+const PLAY = glyph(['##.....', '####...', '######.', '#######', '######.', '####...', '##.....']);
 const PENCIL = glyph(['.....##', '....###', '...###.', '..###..', '.###...', '##.....', '#......']);
 
 /* ---------- state ---------- */
@@ -50,9 +52,10 @@ const notes = new Map(), els = new Map(), users = new Map(), links = new Map(), 
 let me = null, sel = null, selLink = null, editing = null, placing = false, drawMode = false, noteColor = 0, ztop = 1, thread = null;
 let ws = null, online = false, retry = 0, queue = [], pingTimer = 0, dead = false;
 let info = null, token = '', skew = 0, pollsOpen = false, lastMouse = null;
-let st = { locked: false, archived: false, drawAll: false, timer: null, outline: [], polls: [] };
+let st = { locked: false, archived: false, drawAll: false, videoAll: true, timer: null, outline: [], polls: [] };
 const canWrite = () => !!me && !st.archived && (me.admin || !st.locked);
 const canDraw = () => canWrite() && (me.admin || st.drawAll);
+const canVideo = () => canWrite() && (me.admin || st.videoAll !== false);
 
 /* ---------- view ---------- */
 const toWorld = (sx, sy) => ({ x: (sx - view.x) / view.s, y: (sy - view.y) / view.s });
@@ -102,6 +105,12 @@ function paint(n) {
     el = mk('div', 'note'); el.dataset.id = n.id;
     if (n.k === 'img') { el.classList.add('img'); const cv = document.createElement('canvas'); BoardImage.draw(cv, n.p, n.ar); el.append(cv); }
     else if (n.k === 'poll') { el.classList.add('poll'); el.append(mk('div', 'pbody')); }
+    else if (n.k === 'yt') {
+      el.classList.add('yt');
+      const v = mk('div', 'vid'), cv = document.createElement('canvas'), pl = mk('div', 'vplay'), bar = mk('div', 'vt'), stop = mk('button', 'vstop', 'STOP');
+      BoardImage.draw(cv, n.p || '', 16 / 9); pl.innerHTML = PLAY; pl.setAttribute('role', 'button'); pl.setAttribute('aria-label', 'Play video'); stop.type = 'button';
+      v.append(cv, pl); bar.append(mk('b', '', 'YOUTUBE'), mk('span', '', n.title || 'YouTube video'), stop); el.append(v, bar);
+    }
     else { el.classList.add('tn'); el.append(mk('div', 'txt')); }
     const vote = mk('div', 'badge vote'); vote.innerHTML = UP + '<span></span>';
     const cbtn = mk('div', 'badge cbtn'); cbtn.innerHTML = BUBBLE + '<span></span>'; cbtn.setAttribute('role', 'button');
@@ -130,7 +139,7 @@ function paint(n) {
   const c = el.querySelector('.cbtn'), cc = (n.cm || []).length;
   c.classList.toggle('has', cc > 0); c.lastChild.textContent = cc || '';
   c.setAttribute('aria-label', cc ? cc + ' comments, open thread' : 'Add a comment');
-  el.setAttribute('aria-label', (n.k === 'img' ? 'Image' : n.k === 'poll' ? 'Poll results' : 'Note') + ' by ' + n.by.name + ', ' + count + ' upvotes, ' + cc + ' comments');
+  el.setAttribute('aria-label', (n.k === 'img' ? 'Image' : n.k === 'yt' ? 'Video: ' + n.title : n.k === 'poll' ? 'Poll results' : 'Note') + ' by ' + n.by.name + ', ' + count + ' upvotes, ' + cc + ' comments');
 }
 function drop(id) {
   const el = els.get(id); if (el) el.remove(); els.delete(id); notes.delete(id);
@@ -147,7 +156,7 @@ function select(id) {
 }
 function syncDock() {
   const w = canWrite(), n = notes.get(sel), l = links.get(selLink);
-  $('add').disabled = !w; $('imgBtn').disabled = !w;
+  $('add').disabled = !w; $('imgBtn').disabled = !w; $('vidBtn').disabled = !canVideo();
   $('drawBtn').classList.toggle('hide', !canDraw()); $('drawBtn').classList.toggle('on', drawMode);
   $('undoBtn').classList.toggle('hide', !drawMode);
   $('del').disabled = !((n && canEdit(n)) || (l && w && (me.admin || l.by.uid === me.uid)));
@@ -176,6 +185,53 @@ async function addImage(file, wx, wy) {
     notes.set(n.id, n); paint(n); op({ t: 'add', note: n }); select(n.id); hint('', 1);
   } catch { hint("Couldn't read that image. Try a JPG or PNG.", 4000); }
 }
+/* ---------- YouTube video cards ---------- */
+function parseVideo(text) {
+  let u; try { u = new URL(String(text || '').trim()); } catch { return null; }
+  const host = u.hostname.replace(/^(www|m|music)\./, ''); let id = '';
+  if (host === 'youtu.be') id = u.pathname.slice(1).split('/')[0];
+  else if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
+    const m = u.pathname.match(/^\/(?:shorts|embed|live|v)\/([^/?#]+)/);
+    id = m ? m[1] : u.pathname === '/watch' ? u.searchParams.get('v') || '' : '';
+  }
+  if (!/^[A-Za-z0-9_-]{11}$/.test(id)) return null;
+  const raw = u.searchParams.get('t') || u.searchParams.get('start') || '', hms = raw.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/);
+  const t = hms && raw ? (+hms[1] || 0) * 3600 + (+hms[2] || 0) * 60 + (+hms[3] || 0) : 0;
+  return { id, t: clamp(t, 0, 86400) };
+}
+// The preview picture and title are fetched once, by whoever adds the video, and saved with the board.
+async function addVideo(v, wx, wy) {
+  if (!canVideo()) return hint(canWrite() ? 'Only your instructor can add videos right now' : 'The board is read-only right now', 3500);
+  hint('Fetching video...', 0);
+  let meta = {}, p = '';
+  try { const r = await fetch(API + '/api/yt/' + v.id); if (r.ok) meta = await r.json(); } catch {}
+  if (meta.found === false) return hint("YouTube doesn't have a video at that link", 4000);
+  try { const r = await fetch(API + '/api/yt/' + v.id + '/thumb'); if (r.ok) p = (await BoardImage.fromFile(await r.blob())).p; } catch {}
+  if (!canVideo()) return hint('', 1);
+  const w = 320, n = { id: rid(12), k: 'yt', v: v.id, t: v.t, title: (meta.title || 'YouTube video').slice(0, 120), ne: meta.embeddable === false ? 1 : 0, p,
+    x: Math.round(wx - w / 2), y: Math.round(wy - 107), w, h: Math.round(w * 9 / 16) + VID_BAR, by: { uid: me.uid, name: me.name }, votes: [], cm: [] };
+  notes.set(n.id, n); paint(n); op({ t: 'add', note: n }); select(n.id); hint('', 1);
+}
+const watchUrl = (n) => 'https://www.youtube.com/watch?v=' + n.v + (n.t ? '&t=' + n.t + 's' : '');
+function playVideo(id) {
+  const n = notes.get(id), el = els.get(id); if (!n || !el || el.classList.contains('playing')) return;
+  if (n.ne) { window.open(watchUrl(n), '_blank', 'noopener'); return hint('This video can only be played on YouTube, so it opened in a new tab', 5000); }
+  const f = document.createElement('iframe');
+  f.src = 'https://www.youtube-nocookie.com/embed/' + n.v + '?autoplay=1&rel=0&playsinline=1' + (n.t ? '&start=' + n.t : '');
+  f.title = n.title; f.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen'; f.allowFullscreen = true; f.referrerPolicy = 'strict-origin-when-cross-origin';
+  el.querySelector('.vid').append(f); el.classList.add('playing');
+}
+function stopVideo(id) { const el = els.get(id); if (!el) return; const f = el.querySelector('iframe'); if (f) f.remove(); el.classList.remove('playing'); }
+$('vidBtn').addEventListener('click', () => { $('vidErr').textContent = ''; $('vidUrl').value = ''; $('vidAsk').classList.remove('hide'); setTimeout(() => $('vidUrl').focus(), 50); });
+$('vidCancel').addEventListener('click', () => $('vidAsk').classList.add('hide'));
+$('vidForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const v = parseVideo($('vidUrl').value);
+  if (!v) { $('vidErr').textContent = "That doesn't look like a YouTube link."; return; }
+  $('vidAsk').classList.add('hide');
+  const w = toWorld(innerWidth / 2, innerHeight / 2 - 40); addVideo(v, w.x + (Math.random() - 0.5) * 60, w.y + (Math.random() - 0.5) * 60);
+});
+
 function startEdit(id) {
   const n = notes.get(id); if (!n || n.k || !canEdit(n) || editing) return;
   editing = id;
@@ -273,9 +329,9 @@ function renderThread(toEnd) {
   const n = notes.get(thread); if (!n) return closeThread();
   const list = $('tList'), cm = n.cm || [], atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
   $('tTitle').textContent = 'Comments' + (cm.length ? ' (' + cm.length + ')' : '');
-  $('tNote').textContent = n.k === 'img' ? '[ image ]' : n.k === 'poll' ? n.q : n.text || '...';
+  $('tNote').textContent = n.k === 'img' ? '[ image ]' : n.k === 'yt' ? '[ video ] ' + n.title : n.k === 'poll' ? n.q : n.text || '...';
   $('tNote').style.background = n.k ? NOTE_COLORS[7] : NOTE_COLORS[n.c] || NOTE_COLORS[0];
-  $('tBy').textContent = (n.k === 'img' ? 'Image by ' : n.k === 'poll' ? 'Poll by ' : 'Note by ') + n.by.name;
+  $('tBy').textContent = (n.k === 'img' ? 'Image by ' : n.k === 'yt' ? 'Video added by ' : n.k === 'poll' ? 'Poll by ' : 'Note by ') + n.by.name;
   list.textContent = '';
   if (!cm.length) list.append(mk('div', 'none', canWrite() ? 'No comments yet. Be the first.' : 'No comments.'));
   cm.forEach((c) => {
@@ -433,7 +489,7 @@ $('bOk').addEventListener('click', () => $('bcast').classList.add('hide'));
 
 /* ---------- instructor tools ---------- */
 function syncTools(fresh) {
-  $('tLock').checked = st.locked; $('tDraw').checked = st.drawAll;
+  $('tLock').checked = st.locked; $('tDraw').checked = st.drawAll; $('tVideo').checked = st.videoAll !== false;
   if (fresh) $('tOutline').value = (st.outline || []).map((i) => (i.lvl ? '- ' : '') + i.text).join('\n');
   const box = $('tPolls'); box.textContent = '';
   st.polls.forEach((p) => {
@@ -450,6 +506,7 @@ $('xTools').addEventListener('click', () => $('tools').classList.add('hide'));
 $('tools').addEventListener('pointerdown', (e) => { if (e.target === $('tools')) $('tools').classList.add('hide'); });
 $('tLock').addEventListener('change', () => op({ t: 'set', k: 'locked', v: $('tLock').checked }));
 $('tDraw').addEventListener('change', () => op({ t: 'set', k: 'drawAll', v: $('tDraw').checked }));
+$('tVideo').addEventListener('change', () => op({ t: 'set', k: 'videoAll', v: $('tVideo').checked }));
 $('tStart').addEventListener('click', () => { const m = clamp(parseFloat($('tMin').value) || 0, 0, 360); if (m > 0) { op({ t: 'timer', secs: Math.round(m * 60) }); $('tools').classList.add('hide'); } });
 $('tStop').addEventListener('click', () => op({ t: 'timer', secs: 0 }));
 function sendBroadcast() { const text = $('tMsg').value.trim(); if (!text) return; op({ t: 'bcast', text }); $('tMsg').value = ''; }
@@ -502,6 +559,14 @@ async function exportImage() {
     const h = hOf(n);
     g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(n.x + 5, n.y + 5, n.w, h);
     if (n.k === 'img') { g.imageSmoothingEnabled = false; g.drawImage(els.get(n.id).querySelector('canvas'), n.x, n.y, n.w, h); g.imageSmoothingEnabled = true; g.strokeStyle = '#f2f5ee'; g.lineWidth = 2; g.strokeRect(n.x, n.y, n.w, h); }
+    else if (n.k === 'yt') {
+      const vh = h - VID_BAR, cx = n.x + n.w / 2, cy = n.y + vh / 2;
+      g.fillStyle = '#000'; g.fillRect(n.x, n.y, n.w, h); g.imageSmoothingEnabled = false; g.drawImage(els.get(n.id).querySelector('canvas'), n.x, n.y, n.w, vh); g.imageSmoothingEnabled = true;
+      g.fillStyle = '#10130f'; g.fillRect(cx - 33, cy - 24, 66, 48); g.strokeStyle = '#f2f5ee'; g.lineWidth = 3; g.strokeRect(cx - 33, cy - 24, 66, 48);
+      g.fillStyle = '#f2f5ee'; g.beginPath(); g.moveTo(cx - 9, cy - 12); g.lineTo(cx + 12, cy); g.lineTo(cx - 9, cy + 12); g.closePath(); g.fill();
+      g.fillStyle = '#020303'; g.fillRect(n.x, n.y + vh, n.w, VID_BAR); g.lineWidth = 2; g.strokeRect(n.x, n.y, n.w, h); g.beginPath(); g.moveTo(n.x, n.y + vh); g.lineTo(n.x + n.w, n.y + vh); g.stroke();
+      g.save(); g.beginPath(); g.rect(n.x, n.y + vh, n.w - 8, VID_BAR); g.clip(); g.fillStyle = '#f2f5ee'; g.font = F(13); g.fillText('YOUTUBE  ' + (n.title || ''), n.x + 10, n.y + vh + 10); g.restore();
+    }
     else if (n.k === 'poll') {
       g.fillStyle = '#020303'; g.fillRect(n.x, n.y, n.w, h); g.strokeStyle = '#f2f5ee'; g.lineWidth = 2; g.strokeRect(n.x, n.y, n.w, h);
       let y = n.y + 14; const total = n.total || 0, iw = n.w - 28;
@@ -674,6 +739,8 @@ stage.addEventListener('pointerdown', (e) => {
   else if (lk && lk.getAttribute('data-id')) { gesture = null; selectLink(lk.getAttribute('data-id')); }
   else if (n && t.closest('.cbtn')) gesture = Object.assign(base, { type: 'cbtn' });
   else if (n && t.closest('.ebtn')) gesture = Object.assign(base, { type: 'ebtn' });
+  else if (n && t.closest('.vplay')) { select(n.id); gesture = Object.assign(base, { type: 'vplay' }); }
+  else if (n && t.closest('.vstop')) gesture = Object.assign(base, { type: 'vstop' });
   else if (n && t.closest('.port') && canWrite()) {
     document.body.classList.add('linking');
     gesture = Object.assign(base, { type: 'link', from: { n: n.id, s: +t.closest('.port').dataset.s }, el: linkEl('temp') });
@@ -702,7 +769,7 @@ stage.addEventListener('pointermove', (e) => {
   }
   if (!g.moved && Math.hypot(dx, dy) < (e.pointerType === 'mouse' ? 4 : 9)) return;
   g.moved = true;
-  if (g.type === 'cbtn' || g.type === 'ebtn') return;
+  if (g.type === 'cbtn' || g.type === 'ebtn' || g.type === 'vplay' || g.type === 'vstop') return;
   if (g.type === 'pan') { view.x = g.vx + dx; view.y = g.vy + dy; return later(); }
   if (g.type === 'link') {
     const A = notes.get(g.from.n); if (!A) return;
@@ -712,13 +779,14 @@ stage.addEventListener('pointermove', (e) => {
   let p;
   if (g.type === 'drag') { n.x = Math.round(w.x - g.ox); n.y = Math.round(w.y - g.oy); p = { x: n.x, y: n.y }; }
   else if (n.k === 'img') { n.w = Math.round(clamp(g.w0 + dx / view.s, MIN_IMG, MAX_IMG)); n.h = Math.round(n.w / n.ar); p = { w: n.w }; }
+  else if (n.k === 'yt') { n.w = Math.round(clamp(g.w0 + dx / view.s, MIN_VID, MAX_IMG)); n.h = Math.round(n.w * 9 / 16) + VID_BAR; p = { w: n.w }; }
   else { n.w = Math.round(clamp(g.w0 + dx / view.s, MIN, MAX)); n.h = Math.round(clamp(g.h0 + dy / view.s, MIN, MAX)); p = { w: n.w, h: n.h }; }
   later(n);
   const now = performance.now(); if (now - lastLive > 60) { lastLive = now; op({ t: 'upd', id: n.id, p, live: 1 }); }
 });
 function finish(g) {
   const n = g.n; if (!n || !notes.has(n.id)) return;
-  op({ t: 'upd', id: n.id, p: g.type === 'drag' ? { x: n.x, y: n.y } : n.k === 'img' ? { w: n.w } : { w: n.w, h: n.h } });
+  op({ t: 'upd', id: n.id, p: g.type === 'drag' ? { x: n.x, y: n.y } : n.k === 'img' || n.k === 'yt' ? { w: n.w } : { w: n.w, h: n.h } });
 }
 function finishLink(g, e) {
   const hit = document.elementFromPoint(e.clientX, e.clientY), tEl = hit && hit.closest ? hit.closest('.note') : null;
@@ -748,6 +816,8 @@ function up(e) {
   if (e.type === 'pointercancel') return;
   if (g.type === 'cbtn') { lastTap = null; openThread(g.n.id); }
   else if (g.type === 'ebtn') { lastTap = null; select(g.n.id); startEdit(g.n.id); }
+  else if (g.type === 'vplay') { lastTap = null; playVideo(g.n.id); }
+  else if (g.type === 'vstop') { lastTap = null; stopVideo(g.n.id); }
   else if (g.n && (g.type === 'drag' || g.type === 'pan')) {
     const now = performance.now();
     if (lastTap && lastTap.id === g.n.id && now - lastTap.t < 380) { lastTap = null; vote(g.n.id); }
@@ -780,15 +850,20 @@ const isImage = (f) => f && /^image\//.test(f.type);
 const dropSpot = () => { const p = lastMouse || { x: innerWidth / 2, y: innerHeight / 2 - 40 }; const w = toWorld(p.x, p.y); return { x: w.x + (Math.random() - 0.5) * 30, y: w.y + (Math.random() - 0.5) * 30 }; };
 document.addEventListener('paste', (e) => {
   if (!me) return;
-  const f = [...((e.clipboardData && e.clipboardData.files) || [])].find(isImage); if (!f) return;
-  e.preventDefault(); const p = dropSpot(); addImage(f, p.x, p.y);
+  const f = [...((e.clipboardData && e.clipboardData.files) || [])].find(isImage), p = dropSpot();
+  if (f) { e.preventDefault(); return addImage(f, p.x, p.y); }
+  if (e.target.closest && e.target.closest('input, textarea')) return; // a link pasted into a text box is just text
+  const v = parseVideo(e.clipboardData && e.clipboardData.getData('text'));
+  if (v) { e.preventDefault(); addVideo(v, p.x, p.y); }
 });
 addEventListener('dragover', (e) => e.preventDefault());
 addEventListener('drop', (e) => {
   e.preventDefault(); if (!me) return;
   const f = [...((e.dataTransfer && e.dataTransfer.files) || [])].find(isImage);
-  if (!f) return hint('Drop an image file from your computer', 3500);
-  const w = toWorld(e.clientX, e.clientY); addImage(f, w.x, w.y);
+  const w = toWorld(e.clientX, e.clientY), v = f ? null : parseVideo(e.dataTransfer && (e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain')));
+  if (v) return addVideo(v, w.x, w.y);
+  if (!f) return hint('Drop an image file from your computer, or a YouTube link', 3500);
+  addImage(f, w.x, w.y);
 });
 $('imgBtn').addEventListener('click', () => $('file').click());
 $('file').addEventListener('change', () => { const f = $('file').files[0]; $('file').value = ''; if (f) { const w = toWorld(innerWidth / 2, innerHeight / 2 - 40); addImage(f, w.x + (Math.random() - 0.5) * 60, w.y + (Math.random() - 0.5) * 60); } });

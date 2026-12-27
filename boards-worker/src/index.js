@@ -10,7 +10,7 @@ const ALLOWED_ORIGINS = new Set(["https://xrprof.org", "https://www.xrprof.org"]
 const SHAPES = 10, CURSOR_COLORS = 10, NOTE_COLORS = 8;
 const MAX_PEOPLE = 60, MAX_NOTES = 600, MAX_TEXT = 200, MAX_NAME = 8, MAX_MSG = 20000;
 const MIN_SIZE = 90, MAX_SIZE = 520, WORLD = 20000;
-const MAX_COMMENTS = 50, MAX_IMAGES = 120, MAX_IMG_DATA = 14000, MIN_IMG = 60, MAX_IMG = 900, MAX_STROKES = 1500, MAX_LINKS = 600;
+const MAX_COMMENTS = 50, MAX_IMAGES = 120, MAX_VIDEOS = 40, MIN_VID = 200, VID_BAR = 34, MAX_IMG_DATA = 14000, MIN_IMG = 60, MAX_IMG = 900, MAX_STROKES = 1500, MAX_LINKS = 600;
 const MAX_FOLDERS = 100, MAX_BOARDS = 500;
 const STUDENT_DAYS = 180, ADMIN_HOURS = 12, PBKDF2_ROUNDS = 50000;
 
@@ -36,6 +36,25 @@ export default {
     if (url.pathname.startsWith("/api/")) {
       if (!originAllowed(origin)) return new Response("Forbidden", { status: 403 });
       if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(origin) });
+      // YouTube look-ups for video cards: the title, and the preview picture (passed through so the
+      // page that adds the video can redraw it in the site's pixel style and save it with the board).
+      const yt = url.pathname.match(/^\/api\/yt\/([A-Za-z0-9_-]{11})(\/thumb)?$/);
+      if (yt && request.method === "GET") {
+        const head = { ...cors(origin), "Cache-Control": "public, max-age=3600" };
+        try {
+          if (yt[2]) {
+            const r = await fetch("https://i.ytimg.com/vi/" + yt[1] + "/mqdefault.jpg");
+            if (!r.ok) return new Response("Not found", { status: 404, headers: head });
+            return new Response(r.body, { headers: { ...head, "Content-Type": "image/jpeg" } });
+          }
+          const r = await fetch("https://www.youtube.com/oembed?format=json&url=" + encodeURIComponent("https://www.youtube.com/watch?v=" + yt[1]));
+          let out;
+          if (r.status === 401 || r.status === 403) out = { found: true, embeddable: false, title: "" };
+          else if (!r.ok) out = { found: false };
+          else { const j = await r.json(); out = { found: true, embeddable: true, title: String(j.title || "").slice(0, 120), author: String(j.author_name || "").slice(0, 60) }; }
+          return new Response(JSON.stringify(out), { headers: { ...head, "Content-Type": "application/json" } });
+        } catch { return new Response(JSON.stringify({ error: "lookup failed" }), { status: 502, headers: { ...cors(origin), "Content-Type": "application/json" } }); }
+      }
       const res = await dir.fetch(request);
       const out = new Response(res.body, res);
       for (const [k, v] of Object.entries(cors(origin))) out.headers.set(k, v);
@@ -279,7 +298,7 @@ export class Directory extends DurableObject {
 /* ------------------------------------------------------------------ */
 /* Board: one live room                                                */
 /* ------------------------------------------------------------------ */
-const blankState = () => ({ locked: false, archived: false, drawAll: false, timer: null, outline: [], polls: [] });
+const blankState = () => ({ locked: false, archived: false, drawAll: false, videoAll: true, timer: null, outline: [], polls: [] });
 const SIDES = 4;
 
 export class Board extends DurableObject {
@@ -364,7 +383,7 @@ export class Board extends DurableObject {
   publicState(u, admin) {
     const s = this.st;
     return {
-      locked: s.locked, archived: s.archived, drawAll: s.drawAll, timer: s.timer, outline: s.outline, now: Date.now(),
+      locked: s.locked, archived: s.archived, drawAll: s.drawAll, videoAll: s.videoAll !== false, timer: s.timer, outline: s.outline, now: Date.now(),
       polls: s.polls.filter((p) => admin || p.status === "live").map((p) => {
         const vals = Object.values(p.votes);
         return { id: p.id, q: p.q, opts: p.opts, status: p.status, n: vals.length,
@@ -434,6 +453,15 @@ export class Board extends DurableObject {
           if (count >= MAX_IMAGES) return;
           const ar = clamp(s.ar, 0.2, 5, 1), w = Math.round(clamp(s.w, MIN_IMG, MAX_IMG, 260));
           n = { ...base, k: "img", w, h: Math.round(w / ar), ar, p: s.p, by, votes: [], cm: [] };
+        } else if (s.k === "yt") {
+          // A YouTube card: the video's id, its title, and a preview picture saved with the board so it looks the same for everyone.
+          if (!(admin || st.videoAll !== false) || typeof s.v !== "string" || !/^[A-Za-z0-9_-]{11}$/.test(s.v)) return;
+          const p = typeof s.p === "string" && s.p.length <= MAX_IMG_DATA && /^[A-Za-z0-9+/=]*$/.test(s.p) ? s.p : "";
+          let count = 0;
+          for (const v of this.notes.values()) if (v.k === "yt") count++;
+          if (count >= MAX_VIDEOS) return;
+          const w = Math.round(clamp(s.w, MIN_VID, MAX_IMG, 320));
+          n = { ...base, k: "yt", w, h: Math.round(w * 9 / 16) + VID_BAR, v: s.v, t: Math.round(clamp(s.t, 0, 86400, 0)), title: oneLine(s.title, 120) || "YouTube video", ne: s.ne ? 1 : 0, p, by, votes: [], cm: [] };
         } else {
           n = { ...base, w: Math.round(clamp(s.w, MIN_SIZE, MAX_SIZE, 180)), h: Math.round(clamp(s.h, MIN_SIZE, MAX_SIZE, 180)),
             c: int(s.c, NOTE_COLORS, 0), text: clean(s.text, MAX_TEXT), by, votes: [], cm: [] };
@@ -455,6 +483,8 @@ export class Board extends DurableObject {
         }
         if (mine && n.k === "img") {
           if ("w" in p) { out.w = n.w = Math.round(clamp(p.w, MIN_IMG, MAX_IMG, n.w)); out.h = n.h = Math.round(n.w / n.ar); }
+        } else if (mine && n.k === "yt") {
+          if ("w" in p) { out.w = n.w = Math.round(clamp(p.w, MIN_VID, MAX_IMG, n.w)); out.h = n.h = Math.round(n.w * 9 / 16) + VID_BAR; }
         } else if (mine && !n.k) {
           if ("w" in p) out.w = n.w = Math.round(clamp(p.w, MIN_SIZE, MAX_SIZE, n.w));
           if ("h" in p) out.h = n.h = Math.round(clamp(p.h, MIN_SIZE, MAX_SIZE, n.h));
@@ -555,7 +585,7 @@ export class Board extends DurableObject {
 
       /* ---- instructor session controls ---- */
       case "set":
-        if (!boss || (m.k !== "locked" && m.k !== "drawAll")) return;
+        if (!boss || (m.k !== "locked" && m.k !== "drawAll" && m.k !== "videoAll")) return;
         st[m.k] = !!m.v; this.saveState(); this.sendState();
         return;
       case "timer": {

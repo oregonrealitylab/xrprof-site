@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="board.css?v=5">
+<link rel="stylesheet" href="board.css?v=6">
 </head>
 <body>
 <div id="stage"><div id="world"><svg id="links" aria-hidden="true"></svg><svg id="ink" aria-hidden="true"></svg></div></div>
@@ -35,6 +35,7 @@
 <div id="dock" class="hud box">
   <button id="add" class="btn solid" type="button">+ NOTE</button>
   <button id="imgBtn" class="btn" type="button">+ IMAGE</button>
+  <button id="vidBtn" class="btn" type="button">+ VIDEO</button>
   <button id="drawBtn" class="btn hide" type="button">DRAW</button>
   <button id="undoBtn" class="btn hide" type="button">UNDO</button>
   <div id="swatches" role="group" aria-label="Color"></div>
@@ -70,6 +71,7 @@
       <h3>BOARD</h3>
       <label class="tog"><input id="tLock" type="checkbox"> Lock the board (only you can change it)</label>
       <label class="tog"><input id="tDraw" type="checkbox"> Let everyone draw (off: only you)</label>
+      <label class="tog"><input id="tVideo" type="checkbox"> Let everyone add YouTube videos (off: only you)</label>
       <div class="row"><button id="tExport" class="btn" type="button">EXPORT AS IMAGE</button><button id="tClearInk" class="btn warn" type="button">ERASE ALL DRAWINGS</button></div>
     </section>
     <section>
@@ -98,6 +100,16 @@
   </div>
 </div>
 
+<div id="vidAsk" class="overlay hide">
+  <form class="box card" id="vidForm" autocomplete="off">
+    <h1 style="font-size:24px">ADD A VIDEO</h1>
+    <p>Paste a YouTube link. Everyone sees the same preview, and each person presses play for themselves.</p>
+    <input id="vidUrl" class="field" style="font-size:16px;text-align:left" placeholder="https://www.youtube.com/watch?v=..." aria-label="YouTube link" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <div id="vidErr" role="alert" style="min-height:18px;font-size:14px;color:var(--warn);margin:8px 0 10px"></div>
+    <div style="display:flex;gap:8px"><button id="vidCancel" class="btn" type="button" style="flex:1;padding:10px">CANCEL</button><button class="big" type="submit" style="flex:2">ADD</button></div>
+  </form>
+</div>
+
 <div id="bcast" class="overlay hide">
   <div class="box card"><small id="bFrom">FROM YOUR INSTRUCTOR</small><p id="bText"></p><button id="bOk" class="big" type="button">GOT IT</button></div>
 </div>
@@ -121,7 +133,7 @@
   <div class="box card"><h1 id="msgTitle">LOADING</h1><p id="msgText">Finding your board...</p><button id="msgBtn" class="big" type="button" style="display:none">RELOAD</button></div>
 </div>
 
-<script src="pixelart.js?v=5"></script>
-<script src="board.js?v=5"></script>
+<script src="pixelart.js?v=6"></script>
+<script src="board.js?v=6"></script>
 </body>
 </html>
