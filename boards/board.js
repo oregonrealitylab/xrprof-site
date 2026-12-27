@@ -100,7 +100,7 @@ function paint(n) {
   let el = els.get(n.id);
   if (!el) {
     el = mk('div', 'note'); el.dataset.id = n.id;
-    if (n.k === 'img') { el.classList.add('img'); const cv = document.createElement('canvas'); LowPoly.draw(cv, n.p, n.ar); el.append(cv); }
+    if (n.k === 'img') { el.classList.add('img'); const cv = document.createElement('canvas'); BoardImage.draw(cv, n.p, n.ar); el.append(cv); }
     else if (n.k === 'poll') { el.classList.add('poll'); el.append(mk('div', 'pbody')); }
     else { el.classList.add('tn'); el.append(mk('div', 'txt')); }
     const vote = mk('div', 'badge vote'); vote.innerHTML = UP + '<span></span>';
@@ -170,7 +170,7 @@ async function addImage(file, wx, wy) {
   if (file.size > 40e6) return hint('That image is too large', 3000);
   hint('Converting image...', 0);
   try {
-    const r = await LowPoly.fromFile(file), ar = clamp(r.ar, 0.2, 5), w = 260, h = Math.round(w / ar);
+    const r = await BoardImage.fromFile(file), ar = clamp(r.ar, 0.2, 5), w = 260, h = Math.round(w / ar);
     if (!canWrite()) return hint('', 1);
     const n = { id: rid(12), k: 'img', x: Math.round(wx - w / 2), y: Math.round(wy - h / 2), w, h, ar, p: r.p, by: { uid: me.uid, name: me.name }, votes: [], cm: [] };
     notes.set(n.id, n); paint(n); op({ t: 'add', note: n }); select(n.id); hint('', 1);
@@ -501,7 +501,7 @@ async function exportImage() {
   [...notes.values()].sort((p, q) => (+els.get(p.id).style.zIndex || 0) - (+els.get(q.id).style.zIndex || 0)).forEach((n) => {
     const h = hOf(n);
     g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(n.x + 5, n.y + 5, n.w, h);
-    if (n.k === 'img') { g.drawImage(els.get(n.id).querySelector('canvas'), n.x, n.y, n.w, h); g.strokeStyle = '#f2f5ee'; g.lineWidth = 2; g.strokeRect(n.x, n.y, n.w, h); }
+    if (n.k === 'img') { g.imageSmoothingEnabled = false; g.drawImage(els.get(n.id).querySelector('canvas'), n.x, n.y, n.w, h); g.imageSmoothingEnabled = true; g.strokeStyle = '#f2f5ee'; g.lineWidth = 2; g.strokeRect(n.x, n.y, n.w, h); }
     else if (n.k === 'poll') {
       g.fillStyle = '#020303'; g.fillRect(n.x, n.y, n.w, h); g.strokeStyle = '#f2f5ee'; g.lineWidth = 2; g.strokeRect(n.x, n.y, n.w, h);
       let y = n.y + 14; const total = n.total || 0, iw = n.w - 28;
