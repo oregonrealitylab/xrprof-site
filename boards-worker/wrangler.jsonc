@@ -1,9 +1,18 @@
 {
   // Backend for xrprof.org/boards/ — deploys to boards.xrprof.org
+  // The instructor password is a secret named ADMIN_PASSWORD, set in the Cloudflare dashboard.
   "name": "xrprof-boards",
   "main": "src/index.js",
   "compatibility_date": "2025-10-01",
   "routes": [{ "pattern": "boards.xrprof.org", "custom_domain": true }],
-  "durable_objects": { "bindings": [{ "name": "BOARD", "class_name": "Board" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Board"] }]
+  "durable_objects": {
+    "bindings": [
+      { "name": "BOARD", "class_name": "Board" },
+      { "name": "DIRECTORY", "class_name": "Directory" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Board"] },
+    { "tag": "v2", "new_sqlite_classes": ["Directory"] }
+  ]
 }

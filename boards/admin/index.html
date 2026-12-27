@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Boards: Instructor | xrprof</title>
+<meta name="theme-color" content="#000000">
+<meta name="robots" content="noindex">
+<link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../../assets/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{--display:"Pixelify Sans","Courier New",monospace;--ink:#f2f5ee;--water:#0c0f0d;--line:rgba(242,245,238,.28);--warn:#ff8fa3}
+*{box-sizing:border-box}
+html{background:#000}
+body{margin:0;min-height:100vh;background:var(--water);color:var(--ink);font-family:var(--display);font-size:16px;line-height:1.35;
+  background-image:radial-gradient(rgba(242,245,238,.14) 1.2px,transparent 1.3px);background-size:28px 28px}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+main{max-width:860px;margin:0 auto;padding:20px 16px 80px}
+header.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:22px}
+header.top h1{margin:0;font-size:28px}
+header.top h1 a{color:inherit;text-decoration:none}
+header.top h1 span{opacity:.65;font-size:18px;font-weight:500}
+.box{background:rgba(2,3,3,.92);border:2px solid var(--ink);box-shadow:5px 5px 0 rgba(0,0,0,.6)}
+.btn{background:none;border:2px solid var(--ink);padding:5px 10px 6px;font-size:14px;font-weight:700;white-space:nowrap}
+.btn:hover{background:rgba(242,245,238,.14)}
+.btn.solid{background:var(--ink);color:#10130f}
+.btn.solid:hover{background:#fff}
+.btn.warn{border-color:var(--warn);color:var(--warn)}
+.btn:disabled{opacity:.4;cursor:default}
+.field{width:100%;padding:9px 11px;font-size:17px;background:#000;border:2px solid var(--ink);border-radius:0;outline:0}
+.field:focus{box-shadow:0 0 0 3px rgba(242,245,238,.3)}
+label{display:block;font-size:14px;margin:12px 0 6px}
+.err{color:var(--warn);font-size:14px;min-height:20px;margin:10px 0 0}
+.hide{display:none!important}
+
+#login{max-width:380px;margin:12vh auto 0;padding:22px}
+#login h2{margin:0 0 4px;font-size:24px}
+#login p{margin:0 0 6px;opacity:.8;font-size:14px}
+#setup{font-size:14px;line-height:1.5;margin-top:14px;padding-top:14px;border-top:2px solid var(--line)}
+#setup ol{margin:8px 0 0;padding-left:20px}
+code{font-family:"Courier New",monospace;background:rgba(242,245,238,.14);padding:1px 5px}
+
+.folder{margin-bottom:22px}
+.folder>header{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px;border-bottom:2px solid var(--line)}
+.folder>header h2{margin:0;font-size:21px;flex:1;min-width:140px;overflow-wrap:anywhere}
+.tag{font-size:12px;padding:2px 7px 3px;border:2px solid var(--line);white-space:nowrap}
+.tag.on{border-color:#7ee8c7;color:#7ee8c7}
+.tag.off{border-color:var(--warn);color:var(--warn)}
+.acts{display:flex;gap:6px;flex-wrap:wrap}
+.board{display:grid;grid-template-columns:1fr auto;gap:6px 12px;padding:12px 14px;border-bottom:1px dashed var(--line);align-items:center}
+.board .nm{font-size:18px;font-weight:700;overflow-wrap:anywhere}
+.board .meta{font-size:13px;opacity:.7}
+.board .link{grid-column:1/-1;display:flex;gap:6px;align-items:center}
+.board .link input{flex:1;min-width:0;padding:6px 8px;font-family:"Courier New",monospace;font-size:13px;background:#000;border:2px solid var(--line);color:var(--ink);border-radius:0}
+.empty{padding:14px;opacity:.65;font-size:14px}
+.folder>footer{padding:12px 14px}
+#none{padding:22px;text-align:center;opacity:.8}
+
+dialog{background:rgba(2,3,3,.98);color:var(--ink);border:2px solid var(--ink);box-shadow:6px 6px 0 rgba(0,0,0,.6);padding:20px;width:min(400px,calc(100vw - 32px));font-family:var(--display)}
+dialog::backdrop{background:rgba(0,0,0,.75)}
+dialog h3{margin:0 0 4px;font-size:21px}
+dialog p.note{margin:6px 0 0;font-size:14px;opacity:.8}
+dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);padding:7px 14px 8px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}
+#toast.show{opacity:1}
+</style>
+</head>
+<body>
+<main>
+  <header class="top">
+    <h1><a href="../../">xrprof</a> <span>/ boards / instructor</span></h1>
+    <div class="acts"><button id="newFolder" class="btn solid hide" type="button">+ NEW CLASS FOLDER</button><button id="out" class="btn hide" type="button">SIGN OUT</button></div>
+  </header>
+
+  <form id="login" class="box hide" autocomplete="on">
+    <h2>Instructor sign-in</h2>
+    <p>Students don't need this page. They join with a board link.</p>
+    <label for="lpw">Instructor password</label>
+    <input id="lpw" class="field" type="password" autocomplete="current-password" required>
+    <div id="lerr" class="err" role="alert"></div>
+    <button class="btn solid" type="submit" style="width:100%;font-size:17px;padding:9px">SIGN IN</button>
+    <div id="setup" class="hide">
+      <b>No instructor password has been set yet.</b>
+      <ol>
+        <li>In Cloudflare, open <b>Compute &rarr; Workers &amp; Pages &rarr; xrprof-boards</b>.</li>
+        <li>Go to <b>Settings &rarr; Variables and Secrets</b> and add one.</li>
+        <li>Type: <b>Secret</b>. Name: <code>ADMIN_PASSWORD</code>. Value: a password only you know.</li>
+        <li>Save and deploy, then sign in here with it.</li>
+      </ol>
+    </div>
+  </form>
+
+  <section id="app" class="hide">
+    <div id="tree"></div>
+    <div id="none" class="box hide">No class folders yet. Create one, set its password, then add boards inside it.</div>
+  </section>
+</main>
+
+<dialog id="dlg">
+  <form id="dform" autocomplete="off">
+    <h3 id="dtitle"></h3>
+    <p id="dnote" class="note"></p>
+    <div id="dfields"></div>
+    <div id="derr" class="err" role="alert"></div>
+    <div class="row"><button id="dcancel" class="btn" type="button">CANCEL</button><button id="dok" class="btn solid" type="submit">OK</button></div>
+  </form>
+</dialog>
+<div id="toast" class="box"></div>
+
+<script>
+(() => {
+'use strict';
+const $ = (id) => document.getElementById(id);
+const local = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+const API = local ? 'http://' + location.hostname + ':8787' : 'https://boards.xrprof.org';
+const KEY = 'xrb:admin';
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const btn = (text, cls, fn) => { const b = el('button', 'btn' + (cls ? ' ' + cls : ''), text); b.type = 'button'; b.addEventListener('click', fn); return b; };
+
+function saved() { try { const a = JSON.parse(localStorage.getItem(KEY)); return a && a.e > Date.now() ? a.t : ''; } catch { return ''; } }
+let tok = saved();
+
+async function api(method, path, body) {
+  let r;
+  try {
+    r = await fetch(API + path, { method, headers: Object.assign({}, tok ? { Authorization: 'Bearer ' + tok } : {}, body ? { 'Content-Type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined });
+  } catch { throw new Error("Can't reach the boards server. Check your connection."); }
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401) { signOut(); throw new Error('Please sign in again.'); }
+  if (!r.ok) throw Object.assign(new Error(j.error || 'Something went wrong (' + r.status + ').'), { status: r.status, code: j.error });
+  return j;
+}
+let toastTimer = 0;
+function toast(text) { const t = $('toast'); t.textContent = text; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2500); }
+
+/* ---------- sign in ---------- */
+function show(signedIn) {
+  $('login').classList.toggle('hide', signedIn); $('app').classList.toggle('hide', !signedIn);
+  $('out').classList.toggle('hide', !signedIn); $('newFolder').classList.toggle('hide', !signedIn);
+  if (!signedIn) setTimeout(() => $('lpw').focus(), 50);
+}
+function signOut() { tok = ''; try { localStorage.removeItem(KEY); } catch {} show(false); }
+$('out').addEventListener('click', signOut);
+$('login').addEventListener('submit', async (e) => {
+  e.preventDefault(); $('lerr').textContent = ''; $('setup').classList.add('hide');
+  try {
+    const j = await api('POST', '/api/admin/login', { password: $('lpw').value });
+    tok = j.token; try { localStorage.setItem(KEY, JSON.stringify({ t: j.token, e: j.exp })); } catch {}
+    $('lpw').value = ''; show(true); load();
+  } catch (err) {
+    if (err.code === 'not-configured') $('setup').classList.remove('hide'); else $('lerr').textContent = err.message;
+  }
+});
+
+/* ---------- dialog ---------- */
+let dAction = null, dFields = [];
+function ask(o, action) {
+  $('dtitle').textContent = o.title; $('dnote').textContent = o.note || ''; $('dnote').classList.toggle('hide', !o.note);
+  $('derr').textContent = ''; $('dok').textContent = o.ok || 'SAVE'; $('dok').className = 'btn ' + (o.danger ? 'warn' : 'solid');
+  const box = $('dfields'); box.textContent = ''; dFields = o.fields || [];
+  dFields.forEach((f) => {
+    const l = el('label', '', f.label), i = el('input', 'field');
+    i.id = 'd_' + f.key; l.htmlFor = i.id; i.maxLength = f.max || 60; i.value = f.value || ''; i.placeholder = f.placeholder || ''; i.required = !!f.required;
+    i.autocapitalize = 'off'; i.spellcheck = false;
+    box.append(l, i);
+  });
+  dAction = action; $('dlg').showModal();
+  const first = box.querySelector('input'); if (first) { first.focus(); first.select(); }
+}
+$('dcancel').addEventListener('click', () => $('dlg').close());
+$('dform').addEventListener('submit', async (e) => {
+  e.preventDefault(); $('derr').textContent = ''; $('dok').disabled = true;
+  const v = {}; dFields.forEach((f) => { v[f.key] = $('d_' + f.key).value; });
+  try { await dAction(v); $('dlg').close(); await load(); }
+  catch (err) { $('derr').textContent = err.message; }
+  finally { $('dok').disabled = false; }
+});
+
+/* ---------- folders and boards ---------- */
+const linkFor = (slug) => location.origin + location.pathname.replace(/admin\/?(index\.html)?$/, '') + '?b=' + slug;
+async function copy(text, input) {
+  try { await navigator.clipboard.writeText(text); } catch { input.select(); try { document.execCommand('copy'); } catch {} }
+  toast('Link copied');
+}
+function folderCard(f) {
+  const card = el('section', 'folder box'), head = el('header'), acts = el('div', 'acts');
+  head.append(el('h2', '', f.name), el('span', 'tag ' + (f.locked ? 'on' : 'off'), f.locked ? 'PASSWORD SET' : 'NO PASSWORD'));
+  acts.append(
+    btn(f.locked ? 'CHANGE PASSWORD' : 'SET PASSWORD', '', () => ask({ title: 'Password for ' + f.name, ok: 'SAVE',
+      note: 'Students type this once to enter any board in this folder. Changing it signs everyone out of this folder. Leave it empty for no password.',
+      fields: [{ key: 'password', label: 'New class password', max: 64, placeholder: 'e.g. tide-pool-42' }] },
+      (v) => api('PATCH', '/api/admin/folders/' + f.id, { password: v.password }))),
+    btn('RENAME', '', () => ask({ title: 'Rename folder', fields: [{ key: 'name', label: 'Folder name', value: f.name, max: 40, required: true }] },
+      (v) => api('PATCH', '/api/admin/folders/' + f.id, { name: v.name }))),
+    btn('DELETE', 'warn', () => ask({ title: 'Delete ' + f.name + '?', ok: 'DELETE FOLDER', danger: true,
+      note: 'This permanently deletes the folder and its ' + f.boards.length + ' board' + (f.boards.length === 1 ? '' : 's') + ', with every note, vote and comment. It cannot be undone.' },
+      () => api('DELETE', '/api/admin/folders/' + f.id))));
+  head.append(acts); card.append(head);
+  if (!f.boards.length) card.append(el('div', 'empty', 'No boards in this folder yet.'));
+  f.boards.forEach((b) => {
+    const row = el('div', 'board'), left = el('div'), a = el('div', 'acts'), link = el('div', 'link'), input = el('input');
+    left.append(el('div', 'nm', b.name), el('div', 'meta', b.notes + ' note' + (b.notes === 1 ? '' : 's') + ' \u00b7 ' + b.people + ' here now'));
+    input.readOnly = true; input.value = linkFor(b.slug); input.setAttribute('aria-label', 'Link to ' + b.name);
+    input.addEventListener('focus', () => input.select());
+    link.append(input, btn('COPY LINK', 'solid', () => copy(input.value, input)));
+    a.append(
+      btn('OPEN', '', () => window.open(input.value, '_blank')),
+      btn('RENAME', '', () => ask({ title: 'Rename board', note: 'The link stays the same.', fields: [{ key: 'name', label: 'Board name', value: b.name, max: 60, required: true }] },
+        (v) => api('PATCH', '/api/admin/boards/' + b.slug, { name: v.name }))),
+      btn('CLEAR', 'warn', () => ask({ title: 'Clear ' + b.name + '?', ok: 'CLEAR BOARD', danger: true,
+        note: 'This permanently removes all ' + b.notes + ' notes on this board, with their votes and comments. The board and its link stay. It cannot be undone.' },
+        () => api('POST', '/api/admin/boards/' + b.slug + '/clear'))),
+      btn('DELETE', 'warn', () => ask({ title: 'Delete ' + b.name + '?', ok: 'DELETE BOARD', danger: true,
+        note: 'This permanently deletes the board, its notes, votes and comments, and its link stops working. It cannot be undone.' },
+        () => api('DELETE', '/api/admin/boards/' + b.slug))));
+    row.append(left, a, link); card.append(row);
+  });
+  const foot = el('footer');
+  foot.append(btn('+ NEW BOARD', 'solid', () => ask({ title: 'New board in ' + f.name, ok: 'CREATE', fields: [{ key: 'name', label: 'Board name', max: 60, required: true, placeholder: 'e.g. Week 3: Presence' }] },
+    (v) => api('POST', '/api/admin/boards', { folder: f.id, name: v.name }))));
+  card.append(foot);
+  return card;
+}
+async function load() {
+  try {
+    const t = await api('GET', '/api/admin/tree'), tree = $('tree');
+    tree.textContent = ''; t.folders.forEach((f) => tree.append(folderCard(f)));
+    $('none').classList.toggle('hide', t.folders.length > 0);
+  } catch (err) { if (tok) toast(err.message); }
+}
+$('newFolder').addEventListener('click', () => ask({ title: 'New class folder', ok: 'CREATE',
+  note: 'One folder per class. Every board in it shares the same password.',
+  fields: [{ key: 'name', label: 'Class name', max: 40, required: true, placeholder: 'e.g. J 462 Winter' }, { key: 'password', label: 'Class password', max: 64, required: true, placeholder: 'e.g. tide-pool-42' }] },
+  (v) => api('POST', '/api/admin/folders', { name: v.name, password: v.password })));
+const refresh = () => { if (tok && !$('dlg').open && document.visibilityState === 'visible') load(); };
+addEventListener('focus', refresh); document.addEventListener('visibilitychange', refresh);
+
+show(!!tok); if (tok) load();
+})();
+</script>
+</body>
+</html>
