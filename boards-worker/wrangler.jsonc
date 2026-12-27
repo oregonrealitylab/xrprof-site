@@ -1,0 +1,9 @@
+{
+  // Backend for xrprof.org/boards/ — deploys to boards.xrprof.org
+  "name": "xrprof-boards",
+  "main": "src/index.js",
+  "compatibility_date": "2025-10-01",
+  "routes": [{ "pattern": "boards.xrprof.org", "custom_domain": true }],
+  "durable_objects": { "bindings": [{ "name": "BOARD", "class_name": "Board" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Board"] }]
+}

@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Boards | xrprof</title>
+<meta name="description" content="A shared sticky-note board for class sessions with Daniel Pimentel.">
+<meta name="theme-color" content="#000000">
+<meta name="robots" content="noindex">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../assets/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{--display:"Pixelify Sans","Courier New",monospace;--ink:#f2f5ee;--void:#000;--water:#0c0f0d;--line:rgba(242,245,238,.28)}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--void);color:var(--ink);font-family:var(--display);overflow:hidden;
+  overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+
+/* The board */
+#stage{position:fixed;inset:0;background-color:var(--water);touch-action:none;overflow:hidden;
+  background-image:radial-gradient(rgba(242,245,238,.2) 1.2px,transparent 1.3px)}
+#world{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
+body.mouse #stage{cursor:none}
+body.placing #stage{cursor:crosshair}
+.fx{position:fixed;inset:0;pointer-events:none;z-index:40;
+  background:radial-gradient(ellipse at center,transparent 62%,rgba(0,0,0,.4) 100%),
+    repeating-linear-gradient(to bottom,transparent 0 2px,rgba(0,0,0,.14) 2px 3px)}
+
+/* Sticky notes */
+.note{position:absolute;color:#10130f;box-shadow:5px 5px 0 rgba(0,0,0,.55);outline:2px solid #10130f}
+.note .txt{position:absolute;inset:0;padding:12px 12px 10px;font-size:17px;line-height:1.22;font-weight:500;
+  overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere}
+.note .txt:empty::before{content:"...";opacity:.4}
+.note textarea{position:absolute;inset:0;width:100%;height:100%;padding:12px 12px 10px;border:0;margin:0;resize:none;
+  background:transparent;color:#10130f;font-size:17px;line-height:1.22;font-weight:500;outline:0;
+  -webkit-user-select:text;user-select:text}
+.note.sel{outline:3px solid var(--ink);box-shadow:0 0 0 5px #10130f,9px 9px 0 rgba(0,0,0,.55)}
+.note .by{position:absolute;left:-2px;top:calc(100% + 8px);padding:2px 7px 3px;background:#10130f;color:var(--ink);
+  font-size:13px;white-space:nowrap;border:2px solid var(--ink);opacity:0;pointer-events:none;transition:opacity .12s}
+.note:hover .by,.note.sel .by{opacity:1}
+.note .vote{position:absolute;right:-12px;top:-14px;display:none;align-items:center;gap:4px;padding:3px 7px 3px 5px;
+  background:#10130f;color:var(--ink);border:2px solid var(--ink);font-size:15px;font-weight:700;line-height:1;pointer-events:none}
+.note .vote.on{display:flex}
+.note .vote.mine{background:var(--ink);color:#10130f;border-color:#10130f}
+.note .vote svg{width:13px;height:13px;fill:currentColor;display:block}
+.note .vote.pop{animation:pop .28s steps(4)}
+@keyframes pop{0%{transform:scale(1)}50%{transform:scale(1.5)}100%{transform:scale(1)}}
+.note .handle{position:absolute;right:-11px;bottom:-11px;width:22px;height:22px;display:none;cursor:nwse-resize;
+  background:var(--ink);border:3px solid #10130f;touch-action:none}
+.note.sel.mine .handle{display:block}
+@media (pointer:coarse){.note .handle{width:30px;height:30px;right:-15px;bottom:-15px}}
+
+/* Cursors */
+#cursors{position:fixed;inset:0;pointer-events:none;z-index:30;overflow:hidden}
+.cur{position:absolute;left:0;top:0;transition:transform .09s linear;will-change:transform}
+.cur.me{transition:none}
+.cur svg{display:block;filter:drop-shadow(1px 0 0 #000) drop-shadow(-1px 0 0 #000) drop-shadow(0 1px 0 #000) drop-shadow(0 -1px 0 #000)}
+.cur .nm{position:absolute;left:14px;bottom:100%;margin-bottom:1px;padding:1px 6px 2px;font-size:13px;font-weight:700;line-height:1.1;
+  white-space:nowrap;color:#10130f;border:2px solid #10130f}
+
+/* Chrome */
+.hud{position:fixed;z-index:50;touch-action:manipulation}
+.box{background:rgba(2,3,3,.92);border:2px solid var(--ink);box-shadow:4px 4px 0 rgba(0,0,0,.6)}
+#top{left:max(10px,env(safe-area-inset-left));top:max(10px,env(safe-area-inset-top));display:flex;align-items:center;gap:8px}
+#top a{color:var(--ink);text-decoration:none;font-weight:700;font-size:18px;padding:5px 10px 6px}
+#top .room{font-size:14px;opacity:.75;padding-right:10px;max-width:38vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#status{font-size:13px;padding:4px 8px 5px;display:none}
+#status.show{display:block}
+#who{right:max(10px,env(safe-area-inset-right));top:max(10px,env(safe-area-inset-top));text-align:right}
+#who button{background:rgba(2,3,3,.92);border:2px solid var(--ink);padding:5px 10px 6px;font-size:15px;font-weight:700;box-shadow:4px 4px 0 rgba(0,0,0,.6)}
+#roster{display:none;margin-top:8px;padding:8px 10px;max-height:50vh;overflow:auto;text-align:left;min-width:150px}
+#roster.open{display:block}
+#roster div{display:flex;align-items:center;gap:8px;font-size:15px;padding:2px 0;white-space:nowrap}
+#zoom{left:max(10px,env(safe-area-inset-left));bottom:max(12px,env(safe-area-inset-bottom));display:flex;flex-direction:column}
+#zoom button{width:38px;height:36px;background:none;border:0;font-size:20px;font-weight:700}
+#zoom button+button{border-top:2px solid var(--line)}
+#dock{left:50%;transform:translateX(-50%);bottom:max(12px,env(safe-area-inset-bottom));display:flex;align-items:center;justify-content:center;
+  flex-wrap:wrap;gap:8px 10px;padding:8px 10px;max-width:calc(100vw - 110px)}
+#dock .btn{background:none;border:2px solid var(--ink);padding:6px 11px 7px;font-size:15px;font-weight:700;white-space:nowrap}
+#dock .btn:disabled{opacity:.3;cursor:default}
+#add{background:var(--ink)!important;color:#10130f}
+body.placing #add{background:#ffe066!important}
+#swatches{display:flex;gap:5px}
+#swatches button{width:26px;height:26px;border:2px solid #10130f;outline:2px solid transparent;padding:0}
+#swatches button.on{outline-color:var(--ink)}
+#hint{left:50%;transform:translateX(-50%);bottom:calc(max(12px,env(safe-area-inset-bottom)) + 108px);padding:6px 12px 7px;font-size:14px;
+  text-align:center;max-width:90vw;opacity:0;transition:opacity .2s;pointer-events:none}
+#hint.show{opacity:1}
+@media (max-width:640px){#dock{max-width:calc(100vw - 20px);bottom:max(10px,env(safe-area-inset-bottom))}
+  #zoom{bottom:calc(max(10px,env(safe-area-inset-bottom)) + 112px)}}
+
+/* Join screen */
+#join{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.82);padding:20px}
+#join form{width:min(360px,100%);padding:22px 22px 24px;text-align:center}
+#join h1{margin:0 0 4px;font-size:34px;letter-spacing:1px}
+#join p{margin:0 0 18px;font-size:15px;opacity:.8}
+#join label{display:block;font-size:15px;margin-bottom:8px}
+#name{width:100%;padding:10px 12px;font-size:24px;text-align:center;background:#000;border:2px solid var(--ink);border-radius:0;outline:0;
+  text-transform:none;-webkit-user-select:text;user-select:text}
+#name:focus{box-shadow:0 0 0 3px rgba(242,245,238,.3)}
+#count{font-size:13px;opacity:.6;margin:6px 0 16px}
+#go{width:100%;padding:10px;font-size:20px;font-weight:700;background:var(--ink);color:#10130f;border:0}
+#go:disabled{opacity:.35}
+#join.hide{display:none}
+</style>
+</head>
+<body>
+<div id="stage"><div id="world"></div></div>
+<div id="cursors"></div>
+<div class="fx"></div>
+
+<div id="top" class="hud">
+  <div class="box" style="display:flex;align-items:center"><a href="../" title="xrprof home">xrprof</a><span class="room" id="room"></span></div>
+  <div id="status" class="box"></div>
+</div>
+<div id="who" class="hud"><button id="whoBtn" type="button" aria-expanded="false">0 here</button><div id="roster" class="box"></div></div>
+<div id="zoom" class="hud box"><button id="zin" type="button" aria-label="Zoom in">+</button><button id="zout" type="button" aria-label="Zoom out">&minus;</button><button id="zfit" type="button" aria-label="Show all notes" style="font-size:14px">ALL</button></div>
+<div id="hint" class="hud box"></div>
+<div id="dock" class="hud box">
+  <button id="add" class="btn" type="button">+ NOTE</button>
+  <div id="swatches" role="group" aria-label="Note color"></div>
+  <button id="edit" class="btn" type="button" disabled>EDIT</button>
+  <button id="del" class="btn" type="button" disabled>DELETE</button>
+</div>
+
+<div id="join">
+  <form class="box" id="joinForm" autocomplete="off">
+    <h1>BOARDS</h1>
+    <p id="joinRoom"></p>
+    <label for="name">What's your name?</label>
+    <input id="name" maxlength="8" inputmode="text" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="go" required>
+    <div id="count">0 / 8</div>
+    <button id="go" type="submit" disabled>JOIN</button>
+  </form>
+</div>
+
+<script>
+(() => {
+'use strict';
+const NOTE_COLORS = ['#ffe066','#ffb454','#ff8fa3','#d4a8ff','#8fd3ff','#7ee8c7','#b9f27c','#f2f5ee'];
+const CUR_COLORS = ['#ff5d5d','#ff9f1c','#ffd60a','#8ae234','#2ee6a8','#35c9ff','#7c93ff','#b983ff','#ff6ad5','#f2f5ee'];
+const SHAPES = [
+  ['turtle', ['...###...','#..###..#','.#######.','..#####..','..#####..','..#####..','.#######.','#..###..#','....#....']],
+  ['fish',   ['.........','..###...#','.#####.##','#.#######','#########','.#####.##','..###...#','.........','.........']],
+  ['crab',   ['#.#...#.#','##.....##','.#.###.#.','.#######.','#########','.#######.','#.#####.#','#.#...#.#','.........']],
+  ['boat',   ['....#....','....##...','....###..','....####.','....#....','#########','.#######.','..#####..','.........']],
+  ['anchor', ['...###...','...#.#...','...###...','.#######.','....#....','#...#...#','#...#...#','.#######.','..#####..']],
+  ['star',   ['....#....','....#....','...###...','#########','.#######.','..#####..','..#####..','.##...##.','.#.....#.']],
+  ['heart',  ['.##...##.','####.####','#########','#########','.#######.','..#####..','...###...','....#....','.........']],
+  ['gem',    ['....#....','...###...','..#####..','.#######.','#########','.#######.','..#####..','...###...','....#....']],
+  ['ghost',  ['..#####..','.#######.','##.###.##','##.###.##','#########','#########','#########','#.##.##.#','.........']],
+  ['bolt',   ['....###..','...###...','..###....','.######..','...###...','..###....','.###.....','.#.......','.........']],
+];
+const COLOR_NAMES = ['red','orange','yellow','green','mint','blue','indigo','purple','pink','white'];
+const MAX_NAME = 8, MAX_TEXT = 200, MIN = 90, MAX = 520;
+
+const $ = (id) => document.getElementById(id);
+const stage = $('stage'), world = $('world'), cursors = $('cursors');
+const room = ((new URLSearchParams(location.search).get('b') || 'main').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 32)) || 'main';
+const local = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+const WS_URL = (local ? 'ws://' + location.hostname + ':8787' : 'wss://boards.xrprof.org') + '/room/' + room;
+$('room').textContent = '/ ' + room;
+$('joinRoom').textContent = 'Board: ' + room;
+
+const rid = (n) => { const a = new Uint8Array(n); crypto.getRandomValues(a); return Array.from(a, (b) => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join(''); };
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
+
+function icon(shape, color, px) {
+  let r = '';
+  SHAPES[shape][1].forEach((row, y) => { for (let x = 0; x < row.length; x++) if (row[x] === '#') r += '<rect x="' + (x + 2) + '" y="' + (y + 2) + '" width="1" height="1"/>'; });
+  return '<svg viewBox="0 0 11 11" width="' + 11 * px + '" height="' + 11 * px + '" fill="' + CUR_COLORS[color] + '" shape-rendering="crispEdges" aria-hidden="true">' +
+    '<rect width="2" height="1"/><rect y="1" width="1" height="1"/>' + r + '</svg>';
+}
+const UP = '<svg viewBox="0 0 7 7" shape-rendering="crispEdges" aria-hidden="true"><rect x="3" width="1" height="7"/><rect x="2" y="1" width="3" height="1"/><rect x="1" y="2" width="5" height="1"/><rect y="3" width="7" height="1"/></svg>';
+
+/* ---------- state ---------- */
+const view = { x: 0, y: 0, s: 1 };
+const notes = new Map(), els = new Map(), users = new Map();
+let me = null, sel = null, editing = null, placing = false, noteColor = 0, ztop = 1;
+let ws = null, online = false, retry = 0, queue = [], pingTimer = 0;
+
+/* ---------- view ---------- */
+const toWorld = (sx, sy) => ({ x: (sx - view.x) / view.s, y: (sy - view.y) / view.s });
+function applyView() {
+  world.style.transform = 'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.s + ')';
+  const g = 28 * view.s;
+  stage.style.backgroundSize = g + 'px ' + g + 'px';
+  stage.style.backgroundPosition = view.x + 'px ' + view.y + 'px';
+  users.forEach(placeCursor);
+}
+function zoomAt(sx, sy, f) {
+  const s = clamp(view.s * f, 0.2, 3), k = s / view.s;
+  view.x = sx - (sx - view.x) * k; view.y = sy - (sy - view.y) * k; view.s = s; applyView();
+}
+function fitAll() {
+  if (!notes.size) { view.s = 1; view.x = innerWidth / 2; view.y = innerHeight / 2; return applyView(); }
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  notes.forEach((n) => { x0 = Math.min(x0, n.x); y0 = Math.min(y0, n.y); x1 = Math.max(x1, n.x + n.w); y1 = Math.max(y1, n.y + n.h); });
+  const pad = 70, s = clamp(Math.min((innerWidth - pad * 2) / (x1 - x0), (innerHeight - pad * 2 - 90) / (y1 - y0)), 0.2, 1.2);
+  view.s = s; view.x = innerWidth / 2 - (x0 + x1) / 2 * s; view.y = (innerHeight - 90) / 2 - (y0 + y1) / 2 * s; applyView();
+}
+
+/* ---------- notes ---------- */
+function paint(n) {
+  let el = els.get(n.id);
+  if (!el) {
+    el = document.createElement('div'); el.className = 'note'; el.dataset.id = n.id;
+    const txt = document.createElement('div'); txt.className = 'txt';
+    const vote = document.createElement('div'); vote.className = 'vote'; vote.innerHTML = UP + '<span></span>';
+    const by = document.createElement('div'); by.className = 'by';
+    const handle = document.createElement('div'); handle.className = 'handle';
+    el.append(txt, vote, by, handle); world.append(el); els.set(n.id, el);
+  }
+  el.style.left = n.x + 'px'; el.style.top = n.y + 'px'; el.style.width = n.w + 'px'; el.style.height = n.h + 'px';
+  el.style.background = NOTE_COLORS[n.c] || NOTE_COLORS[0];
+  const mine = !!me && n.by.uid === me.uid;
+  el.classList.toggle('mine', mine); el.classList.toggle('sel', sel === n.id);
+  if (editing !== n.id) el.querySelector('.txt').textContent = n.text;
+  el.querySelector('.by').textContent = 'by ' + (mine ? n.by.name + ' (you)' : n.by.name);
+  const v = el.querySelector('.vote'), count = n.votes.length;
+  v.classList.toggle('on', count > 0); v.classList.toggle('mine', !!me && n.votes.includes(me.uid));
+  v.lastChild.textContent = count;
+  el.setAttribute('aria-label', 'Note by ' + n.by.name + ', ' + count + ' upvotes');
+}
+function drop(id) { const el = els.get(id); if (el) el.remove(); els.delete(id); notes.delete(id); if (sel === id) select(null); if (editing === id) editing = null; }
+function select(id) {
+  if (sel === id) return;
+  const prev = sel; sel = id;
+  if (prev && notes.has(prev)) paint(notes.get(prev));
+  if (id && notes.has(id)) { const n = notes.get(id); els.get(id).style.zIndex = ++ztop; paint(n); if (isMine(n)) setColor(n.c, false); }
+  syncDock();
+}
+const isMine = (n) => !!n && !!me && n.by.uid === me.uid;
+function syncDock() {
+  const mine = isMine(notes.get(sel));
+  $('edit').disabled = !mine; $('del').disabled = !mine;
+  [...$('swatches').children].forEach((b, i) => b.classList.toggle('on', i === noteColor));
+}
+function setColor(i, apply) {
+  noteColor = i; store.set('xrb:color', i);
+  const n = notes.get(sel);
+  if (apply && isMine(n) && n.c !== i) { n.c = i; paint(n); op({ t: 'upd', id: n.id, p: { c: i } }); }
+  syncDock();
+}
+function addNote(wx, wy) {
+  const n = { id: rid(12), x: Math.round(wx - 90), y: Math.round(wy - 90), w: 180, h: 180, c: noteColor, text: '', by: { uid: me.uid, name: me.name }, votes: [] };
+  notes.set(n.id, n); paint(n); op({ t: 'add', note: n });
+  setPlacing(false); select(n.id); startEdit(n.id);
+}
+function startEdit(id) {
+  const n = notes.get(id); if (!isMine(n) || editing) return;
+  editing = id;
+  const el = els.get(id), ta = document.createElement('textarea');
+  ta.maxLength = MAX_TEXT; ta.value = n.text; ta.setAttribute('aria-label', 'Note text'); ta.placeholder = 'Type here';
+  el.querySelector('.txt').style.visibility = 'hidden'; el.insertBefore(ta, el.firstChild);
+  ta.addEventListener('blur', endEdit);
+  ta.addEventListener('keydown', (e) => { if (e.key === 'Escape' || (e.key === 'Enter' && (e.metaKey || e.ctrlKey))) ta.blur(); e.stopPropagation(); });
+  ta.focus({ preventScroll: true });
+}
+function endEdit() {
+  const id = editing; if (!id) return; editing = null;
+  const el = els.get(id), n = notes.get(id); if (!el) return;
+  const ta = el.querySelector('textarea'); if (!ta) return;
+  const text = ta.value.slice(0, MAX_TEXT); ta.remove(); el.querySelector('.txt').style.visibility = '';
+  window.scrollTo(0, 0);
+  if (n && text !== n.text) { n.text = text; op({ t: 'upd', id, p: { text } }); }
+  if (n) paint(n);
+}
+function vote(id) {
+  const n = notes.get(id); if (!n || !me) return;
+  const i = n.votes.indexOf(me.uid); if (i >= 0) n.votes.splice(i, 1); else n.votes.push(me.uid);
+  paint(n);
+  const v = els.get(id).querySelector('.vote'); v.classList.remove('pop'); void v.offsetWidth; v.classList.add('pop');
+  op({ t: 'vote', id });
+}
+function setPlacing(on) {
+  placing = on; document.body.classList.toggle('placing', on);
+  hint(on ? 'Tap where you want your note' : '', on ? 0 : 1);
+}
+let hintTimer = 0;
+function hint(text, ms) {
+  clearTimeout(hintTimer); const h = $('hint');
+  if (!text) return h.classList.remove('show');
+  h.textContent = text; h.classList.add('show');
+  if (ms) hintTimer = setTimeout(() => h.classList.remove('show'), ms);
+}
+
+/* ---------- cursors and people ---------- */
+function cursorEl(u, mine) {
+  const el = document.createElement('div'); el.className = 'cur' + (mine ? ' me' : ''); el.style.display = 'none';
+  el.innerHTML = icon(u.shape, u.color, 3);
+  const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = u.name; nm.style.background = CUR_COLORS[u.color];
+  el.append(nm); cursors.append(el); return el;
+}
+function placeCursor(u) {
+  if (!u.el || u.x == null) return;
+  u.el.style.display = '';
+  u.el.style.transform = 'translate(' + (u.x * view.s + view.x) + 'px,' + (u.y * view.s + view.y) + 'px)';
+}
+function addUser(d) {
+  const old = users.get(d.uid); if (old && old.el) old.el.remove();
+  const u = { uid: d.uid, name: d.name, shape: d.shape, color: d.color, x: null, y: null };
+  u.el = cursorEl(u, false); users.set(u.uid, u); roster();
+}
+function removeUser(uid) { const u = users.get(uid); if (u && u.el) u.el.remove(); users.delete(uid); roster(); }
+function roster() {
+  const n = users.size + (me ? 1 : 0);
+  $('whoBtn').textContent = n + ' here';
+  const r = $('roster'); r.textContent = '';
+  const row = (u, you) => { const d = document.createElement('div'); d.innerHTML = icon(u.shape, u.color, 2); d.append(document.createTextNode(u.name + (you ? ' (you)' : ''))); r.append(d); };
+  if (me) row(me, true);
+  [...users.values()].sort((a, b) => a.name.localeCompare(b.name)).forEach((u) => row(u, false));
+}
+let myCur = null, lastSent = 0, pendingCur = null, curTimer = 0;
+function sendCursor(sx, sy) {
+  const w = toWorld(sx, sy); pendingCur = { t: 'cur', x: Math.round(w.x), y: Math.round(w.y) };
+  const wait = 70 - (performance.now() - lastSent);
+  if (wait <= 0) flushCur(); else if (!curTimer) curTimer = setTimeout(flushCur, wait);
+}
+function flushCur() { curTimer = 0; if (pendingCur && online) { ws.send(JSON.stringify(pendingCur)); lastSent = performance.now(); } pendingCur = null; }
+
+/* ---------- connection ---------- */
+function status(text) { const s = $('status'); s.textContent = text || ''; s.classList.toggle('show', !!text); }
+function op(m) { if (online) ws.send(JSON.stringify(m)); else if (!m.live) { queue.push(m); if (queue.length > 300) queue.shift(); } }
+function connect(first, assign) {
+  let sock;
+  try { sock = new WebSocket(WS_URL); } catch { return again(); }
+  ws = sock;
+  sock.onopen = () => sock.send(JSON.stringify({ t: 'hello', uid: me.uid, name: me.name, shape: me.shape, color: me.color, fresh: !!assign }));
+  sock.onmessage = (e) => { if (e.data === 'pong') return; let m; try { m = JSON.parse(e.data); } catch { return; } handle(m, first); };
+  sock.onclose = () => { if (ws !== sock) return; online = false; clearInterval(pingTimer); again(); };
+  sock.onerror = () => {};
+}
+function again() {
+  status(retry ? 'Reconnecting... your notes are kept' : 'Connecting...');
+  setTimeout(() => connect(false, false), Math.min(5000, 400 * Math.pow(1.7, retry++)));
+}
+function handle(m, fresh) {
+  switch (m.t) {
+    case 'init': {
+      online = true; retry = 0; status('');
+      const changed = me.shape !== m.you.shape || me.color !== m.you.color || !myCur;
+      me.shape = m.you.shape; me.color = m.you.color; me.name = m.you.name; store.set('xrb:me', me);
+      if (changed) { if (myCur) myCur.remove(); myCur = cursorEl(me, true); }
+      [...users.keys()].forEach(removeUser); m.users.forEach(addUser);
+      const keepEditing = editing;
+      [...notes.keys()].forEach((id) => { if (!m.notes.some((n) => n.id === id) && id !== keepEditing) drop(id); });
+      m.notes.forEach((n) => { if (n.id === keepEditing) n.text = notes.get(n.id) ? notes.get(n.id).text : n.text; notes.set(n.id, n); paint(n); });
+      // Anything done while offline is replayed on top of what the board has now.
+      const q = queue; queue = [];
+      q.forEach((o) => { if (o.t === 'add' && !notes.has(o.note.id)) { notes.set(o.note.id, o.note); paint(o.note); } ws.send(JSON.stringify(o)); });
+      roster(); syncDock();
+      if (fresh) { fitAll(); hint('You are the ' + COLOR_NAMES[me.color] + ' ' + SHAPES[me.shape][0] + '. Double-tap a note to upvote it.', 6000); }
+      clearInterval(pingTimer); pingTimer = setInterval(() => { if (online) ws.send('ping'); }, 25000);
+      break;
+    }
+    case 'join': addUser(m.user); break;
+    case 'leave': removeUser(m.uid); break;
+    case 'cur': { const u = users.get(m.uid); if (u) { u.x = m.x; u.y = m.y; placeCursor(u); } break; }
+    case 'add': notes.set(m.note.id, m.note); paint(m.note); break;
+    case 'upd': {
+      const n = notes.get(m.id); if (!n) break;
+      const dragging = gesture && gesture.n === n && gesture.moved;
+      for (const k in m.p) { if (dragging && (k === 'x' || k === 'y')) continue; if (k === 'text' && editing === n.id) continue; n[k] = m.p[k]; }
+      paint(n); break;
+    }
+    case 'del': drop(m.id); break;
+    case 'vote': { const n = notes.get(m.id); if (n) { n.votes = m.votes; paint(n); } break; }
+  }
+}
+
+/* ---------- pointer input: mouse, pen and touch ---------- */
+const pts = new Map();
+let gesture = null, pinch = null, lastTap = null, lastLive = 0;
+stage.addEventListener('pointerdown', (e) => {
+  if (!me || e.target.closest('textarea')) return;
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  if (editing) endEdit();
+  try { stage.setPointerCapture(e.pointerId); } catch {}
+  pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pts.size === 2) {
+    if (gesture && gesture.moved && gesture.n) finish(gesture);
+    gesture = null; const [a, b] = [...pts.values()];
+    pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+    return;
+  }
+  if (pts.size > 2) return;
+  const noteEl = e.target.closest('.note'), n = noteEl && notes.get(noteEl.dataset.id), w = toWorld(e.clientX, e.clientY);
+  const base = { id: e.pointerId, sx: e.clientX, sy: e.clientY, moved: false, n: n || null };
+  if (placing) { gesture = null; addNote(w.x, w.y); e.preventDefault(); }
+  else if (n && e.target.closest('.handle')) gesture = Object.assign(base, { type: 'resize', w0: n.w, h0: n.h });
+  else if (n) { select(n.id); gesture = Object.assign(base, { type: 'drag', ox: w.x - n.x, oy: w.y - n.y }); }
+  else { select(null); gesture = Object.assign(base, { type: 'pan', vx: view.x, vy: view.y }); }
+});
+stage.addEventListener('pointermove', (e) => {
+  if (!me) return;
+  if (e.pointerType === 'mouse') { document.body.classList.add('mouse'); if (myCur) { myCur.style.display = ''; myCur.style.transform = 'translate(' + e.clientX + 'px,' + e.clientY + 'px)'; } }
+  if (e.pointerType === 'mouse' || pts.has(e.pointerId)) sendCursor(e.clientX, e.clientY);
+  if (!pts.has(e.pointerId)) return;
+  pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pinch && pts.size >= 2) {
+    const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y) || 1, mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    view.x += mx - pinch.mx; view.y += my - pinch.my; zoomAt(mx, my, d / pinch.d);
+    pinch.d = d; pinch.mx = mx; pinch.my = my; return;
+  }
+  const g = gesture; if (!g || g.id !== e.pointerId) return;
+  const dx = e.clientX - g.sx, dy = e.clientY - g.sy;
+  if (!g.moved && Math.hypot(dx, dy) < (e.pointerType === 'mouse' ? 4 : 9)) return;
+  g.moved = true;
+  if (g.type === 'pan') { view.x = g.vx + dx; view.y = g.vy + dy; return applyView(); }
+  const n = g.n; if (!notes.has(n.id)) return;
+  let p;
+  if (g.type === 'drag') { const w = toWorld(e.clientX, e.clientY); n.x = Math.round(w.x - g.ox); n.y = Math.round(w.y - g.oy); p = { x: n.x, y: n.y }; }
+  else { n.w = Math.round(clamp(g.w0 + dx / view.s, MIN, MAX)); n.h = Math.round(clamp(g.h0 + dy / view.s, MIN, MAX)); p = { w: n.w, h: n.h }; }
+  paint(n);
+  const now = performance.now(); if (now - lastLive > 60) { lastLive = now; op({ t: 'upd', id: n.id, p, live: 1 }); }
+});
+function finish(g) {
+  const n = g.n; if (!n || !notes.has(n.id)) return;
+  op({ t: 'upd', id: n.id, p: g.type === 'drag' ? { x: n.x, y: n.y } : { w: n.w, h: n.h } });
+}
+function up(e) {
+  if (!pts.has(e.pointerId)) return;
+  pts.delete(e.pointerId);
+  if (pinch) { if (pts.size < 2) pinch = null; if (!pts.size) gesture = null; return; }
+  const g = gesture; if (!g || g.id !== e.pointerId) return;
+  gesture = null;
+  if (g.moved) { if (g.type !== 'pan') finish(g); lastTap = null; return; }
+  if (e.type === 'pointercancel') return;
+  if (g.type === 'drag') {
+    const now = performance.now();
+    if (lastTap && lastTap.id === g.n.id && now - lastTap.t < 380) { lastTap = null; vote(g.n.id); }
+    else lastTap = { id: g.n.id, t: now };
+  } else lastTap = null;
+}
+stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
+stage.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && myCur) myCur.style.display = 'none'; });
+stage.addEventListener('dblclick', (e) => e.preventDefault());
+stage.addEventListener('wheel', (e) => {
+  if (e.target.closest('textarea')) return;
+  e.preventDefault();
+  const wheelMouse = !e.ctrlKey && e.deltaX === 0 && Math.abs(e.deltaY) >= 50 && Number.isInteger(e.deltaY);
+  if (e.ctrlKey || e.metaKey || wheelMouse) zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)));
+  else { view.x -= e.deltaX; view.y -= e.deltaY; applyView(); }
+  if (me) sendCursor(e.clientX, e.clientY);
+}, { passive: false });
+['gesturestart', 'gesturechange'].forEach((t) => document.addEventListener(t, (e) => e.preventDefault()));
+addEventListener('keydown', (e) => {
+  if (editing || !me) return;
+  const n = notes.get(sel);
+  if ((e.key === 'Delete' || e.key === 'Backspace') && isMine(n)) { e.preventDefault(); remove(); }
+  else if (e.key === 'Enter' && isMine(n)) { e.preventDefault(); startEdit(n.id); }
+  else if (e.key === 'Escape') { setPlacing(false); select(null); }
+  else if (e.key === 'n' || e.key === 'N') setPlacing(!placing);
+});
+addEventListener('resize', applyView);
+
+/* ---------- dock ---------- */
+function remove() { const n = notes.get(sel); if (!isMine(n)) return; const id = n.id; drop(id); op({ t: 'del', id }); }
+NOTE_COLORS.forEach((c, i) => {
+  const b = document.createElement('button'); b.type = 'button'; b.style.background = c; b.setAttribute('aria-label', 'Color ' + (i + 1));
+  b.addEventListener('click', () => setColor(i, true)); $('swatches').append(b);
+});
+$('add').addEventListener('click', () => setPlacing(!placing));
+$('edit').addEventListener('click', () => { if (sel) startEdit(sel); });
+$('del').addEventListener('click', remove);
+$('zin').addEventListener('click', () => zoomAt(innerWidth / 2, innerHeight / 2, 1.25));
+$('zout').addEventListener('click', () => zoomAt(innerWidth / 2, innerHeight / 2, 0.8));
+$('zfit').addEventListener('click', fitAll);
+$('whoBtn').addEventListener('click', () => { const o = $('roster').classList.toggle('open'); $('whoBtn').setAttribute('aria-expanded', o); });
+
+/* ---------- join ---------- */
+const nameIn = $('name'), saved = store.get('xrb:me');
+const trimName = (v) => Array.from(v.replace(/\s+/g, ' ')).slice(0, MAX_NAME).join('');
+function nameChanged() {
+  const v = trimName(nameIn.value); if (v !== nameIn.value) nameIn.value = v;
+  $('count').textContent = Array.from(v).length + ' / ' + MAX_NAME; $('go').disabled = !v.trim();
+}
+nameIn.addEventListener('input', nameChanged);
+if (saved && typeof saved.name === 'string') nameIn.value = trimName(saved.name);
+nameChanged();
+noteColor = clamp(store.get('xrb:color') | 0, 0, NOTE_COLORS.length - 1);
+$('joinForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const name = trimName(nameIn.value).trim(); if (!name) return;
+  const returning = saved && /^[a-z0-9]{6,40}$/.test(saved.uid || '') && saved.room === room;
+  me = { uid: returning ? saved.uid : rid(16), name, room,
+    shape: returning ? saved.shape | 0 : Math.floor(Math.random() * SHAPES.length),
+    color: returning ? saved.color | 0 : Math.floor(Math.random() * CUR_COLORS.length) };
+  store.set('xrb:me', me);
+  nameIn.blur(); $('join').classList.add('hide'); window.scrollTo(0, 0);
+  roster(); syncDock(); status('Connecting...'); connect(true, !returning);
+});
+view.x = innerWidth / 2; view.y = innerHeight / 2; applyView(); syncDock();
+setTimeout(() => nameIn.focus(), 50);
+})();
+</script>
+</body>
+</html>
