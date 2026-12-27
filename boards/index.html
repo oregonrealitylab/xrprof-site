@@ -25,14 +25,13 @@ button{cursor:pointer}
 #stage{position:fixed;inset:0;background-color:var(--water);touch-action:none;overflow:hidden;
   background-image:radial-gradient(rgba(242,245,238,.2) 1.2px,transparent 1.3px)}
 #world{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
-body.mouse #stage{cursor:none}
-body.placing #stage{cursor:crosshair}
-.fx{position:fixed;inset:0;pointer-events:none;z-index:40;
+body.placing #stage{cursor:crosshair!important}
+.fx{position:fixed;inset:0;pointer-events:none;z-index:40;transform:translateZ(0);
   background:radial-gradient(ellipse at center,transparent 62%,rgba(0,0,0,.4) 100%),
     repeating-linear-gradient(to bottom,transparent 0 2px,rgba(0,0,0,.14) 2px 3px)}
 
 /* Sticky notes */
-.note{position:absolute;color:#10130f;box-shadow:5px 5px 0 rgba(0,0,0,.55);outline:2px solid #10130f}
+.note{position:absolute;left:0;top:0;color:#10130f;box-shadow:5px 5px 0 rgba(0,0,0,.55);outline:2px solid #10130f}
 .note .txt{position:absolute;inset:0;padding:12px 12px 10px;font-size:17px;line-height:1.22;font-weight:500;
   overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere}
 .note .txt:empty::before{content:"...";opacity:.4}
@@ -58,8 +57,7 @@ body.placing #stage{cursor:crosshair}
 /* Cursors */
 #cursors{position:fixed;inset:0;pointer-events:none;z-index:30;overflow:hidden}
 .cur{position:absolute;left:0;top:0;transition:transform .09s linear;will-change:transform}
-.cur.me{transition:none}
-.cur svg{display:block;filter:drop-shadow(1px 0 0 #000) drop-shadow(-1px 0 0 #000) drop-shadow(0 1px 0 #000) drop-shadow(0 -1px 0 #000)}
+.cur svg{display:block;overflow:visible}
 .cur .nm{position:absolute;left:14px;bottom:100%;margin-bottom:1px;padding:1px 6px 2px;font-size:13px;font-weight:700;line-height:1.1;
   white-space:nowrap;color:#10130f;border:2px solid #10130f}
 
@@ -174,8 +172,9 @@ const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } cat
 function icon(shape, color, px) {
   let r = '';
   SHAPES[shape][1].forEach((row, y) => { for (let x = 0; x < row.length; x++) if (row[x] === '#') r += '<rect x="' + (x + 2) + '" y="' + (y + 2) + '" width="1" height="1"/>'; });
-  return '<svg viewBox="0 0 11 11" width="' + 11 * px + '" height="' + 11 * px + '" fill="' + CUR_COLORS[color] + '" shape-rendering="crispEdges" aria-hidden="true">' +
-    '<rect width="2" height="1"/><rect y="1" width="1" height="1"/>' + r + '</svg>';
+  r = '<rect width="2" height="1"/><rect y="1" width="1" height="1"/>' + r;
+  return '<svg viewBox="0 0 11 11" width="' + 11 * px + '" height="' + 11 * px + '" shape-rendering="crispEdges" aria-hidden="true" style="overflow:visible">' +
+    '<g fill="#000" stroke="#000" stroke-width=".7">' + r + '</g><g fill="' + CUR_COLORS[color] + '">' + r + '</g></svg>';
 }
 const UP = '<svg viewBox="0 0 7 7" shape-rendering="crispEdges" aria-hidden="true"><rect x="3" width="1" height="7"/><rect x="2" y="1" width="3" height="1"/><rect x="1" y="2" width="5" height="1"/><rect y="3" width="7" height="1"/></svg>';
 
@@ -194,9 +193,14 @@ function applyView() {
   stage.style.backgroundPosition = view.x + 'px ' + view.y + 'px';
   users.forEach(placeCursor);
 }
+let raf = 0, viewDirty = false; const dirty = new Set();
+function later(n) {
+  if (n) dirty.add(n); else viewDirty = true;
+  if (!raf) raf = requestAnimationFrame(() => { raf = 0; if (viewDirty) { viewDirty = false; applyView(); } dirty.forEach((d) => { if (notes.has(d.id)) place(d); }); dirty.clear(); });
+}
 function zoomAt(sx, sy, f) {
   const s = clamp(view.s * f, 0.2, 3), k = s / view.s;
-  view.x = sx - (sx - view.x) * k; view.y = sy - (sy - view.y) * k; view.s = s; applyView();
+  view.x = sx - (sx - view.x) * k; view.y = sy - (sy - view.y) * k; view.s = s; later();
 }
 function fitAll() {
   if (!notes.size) { view.s = 1; view.x = innerWidth / 2; view.y = innerHeight / 2; return applyView(); }
@@ -207,6 +211,10 @@ function fitAll() {
 }
 
 /* ---------- notes ---------- */
+function place(n) {
+  const el = els.get(n.id); if (!el) return;
+  el.style.transform = 'translate(' + n.x + 'px,' + n.y + 'px)'; el.style.width = n.w + 'px'; el.style.height = n.h + 'px';
+}
 function paint(n) {
   let el = els.get(n.id);
   if (!el) {
@@ -217,7 +225,7 @@ function paint(n) {
     const handle = document.createElement('div'); handle.className = 'handle';
     el.append(txt, vote, by, handle); world.append(el); els.set(n.id, el);
   }
-  el.style.left = n.x + 'px'; el.style.top = n.y + 'px'; el.style.width = n.w + 'px'; el.style.height = n.h + 'px';
+  place(n);
   el.style.background = NOTE_COLORS[n.c] || NOTE_COLORS[0];
   const mine = !!me && n.by.uid === me.uid;
   el.classList.toggle('mine', mine); el.classList.toggle('sel', sel === n.id);
@@ -292,8 +300,8 @@ function hint(text, ms) {
 }
 
 /* ---------- cursors and people ---------- */
-function cursorEl(u, mine) {
-  const el = document.createElement('div'); el.className = 'cur' + (mine ? ' me' : ''); el.style.display = 'none';
+function cursorEl(u) {
+  const el = document.createElement('div'); el.className = 'cur'; el.style.display = 'none';
   el.innerHTML = icon(u.shape, u.color, 3);
   const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = u.name; nm.style.background = CUR_COLORS[u.color];
   el.append(nm); cursors.append(el); return el;
@@ -306,7 +314,7 @@ function placeCursor(u) {
 function addUser(d) {
   const old = users.get(d.uid); if (old && old.el) old.el.remove();
   const u = { uid: d.uid, name: d.name, shape: d.shape, color: d.color, x: null, y: null };
-  u.el = cursorEl(u, false); users.set(u.uid, u); roster();
+  u.el = cursorEl(u); users.set(u.uid, u); roster();
 }
 function removeUser(uid) { const u = users.get(uid); if (u && u.el) u.el.remove(); users.delete(uid); roster(); }
 function roster() {
@@ -317,7 +325,33 @@ function roster() {
   if (me) row(me, true);
   [...users.values()].sort((a, b) => a.name.localeCompare(b.name)).forEach((u) => row(u, false));
 }
-let myCur = null, lastSent = 0, pendingCur = null, curTimer = 0;
+// Your own cursor is a real system cursor image (shape + name), so it never trails the pointer.
+function cursorImage(scale) {
+  const px = 3, lh = 18, ic = 11 * px, c = document.createElement('canvas'), g = c.getContext('2d');
+  const font = '700 13px "Pixelify Sans","Courier New",monospace';
+  g.font = font; const lw = Math.ceil(g.measureText(me.name).width) + 12;
+  const W = Math.min(128, Math.max(ic + 2, 15 + lw)), H = lh + ic + 3;
+  c.width = W * scale; c.height = H * scale; g.scale(scale, scale);
+  g.fillStyle = '#10130f'; g.fillRect(14, 0, lw, lh); g.fillStyle = CUR_COLORS[me.color]; g.fillRect(16, 2, lw - 4, lh - 4);
+  g.fillStyle = '#10130f'; g.font = font; g.textBaseline = 'middle'; g.fillText(me.name, 20, lh / 2 + 0.5);
+  const cells = [[0, 0], [1, 0], [0, 1]];
+  SHAPES[me.shape][1].forEach((row, y) => { for (let x = 0; x < row.length; x++) if (row[x] === '#') cells.push([x + 2, y + 2]); });
+  const ox = 1, oy = lh + 1;
+  g.fillStyle = '#000'; cells.forEach(([x, y]) => g.fillRect(ox + x * px - 1, oy + y * px - 1, px + 2, px + 2));
+  g.fillStyle = CUR_COLORS[me.color]; cells.forEach(([x, y]) => g.fillRect(ox + x * px, oy + y * px, px, px));
+  return { url: c.toDataURL('image/png'), hot: ' ' + ox + ' ' + oy + ', auto' };
+}
+function setMyCursor() {
+  if (!me) return;
+  try {
+    const a = cursorImage(1), b = cursorImage(2);
+    stage.style.cursor = 'url("' + a.url + '")' + a.hot;
+    stage.style.cursor = '-webkit-image-set(url("' + a.url + '") 1x, url("' + b.url + '") 2x)' + a.hot;
+    stage.style.cursor = 'image-set(url("' + a.url + '") 1x, url("' + b.url + '") 2x)' + a.hot;
+  } catch {}
+}
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(setMyCursor);
+let lastSent = 0, pendingCur = null, curTimer = 0;
 function sendCursor(sx, sy) {
   const w = toWorld(sx, sy); pendingCur = { t: 'cur', x: Math.round(w.x), y: Math.round(w.y) };
   const wait = 70 - (performance.now() - lastSent);
@@ -345,9 +379,8 @@ function handle(m, fresh) {
   switch (m.t) {
     case 'init': {
       online = true; retry = 0; status('');
-      const changed = me.shape !== m.you.shape || me.color !== m.you.color || !myCur;
       me.shape = m.you.shape; me.color = m.you.color; me.name = m.you.name; store.set('xrb:me', me);
-      if (changed) { if (myCur) myCur.remove(); myCur = cursorEl(me, true); }
+      setMyCursor();
       [...users.keys()].forEach(removeUser); m.users.forEach(addUser);
       const keepEditing = editing;
       [...notes.keys()].forEach((id) => { if (!m.notes.some((n) => n.id === id) && id !== keepEditing) drop(id); });
@@ -400,7 +433,6 @@ stage.addEventListener('pointerdown', (e) => {
 });
 stage.addEventListener('pointermove', (e) => {
   if (!me) return;
-  if (e.pointerType === 'mouse') { document.body.classList.add('mouse'); if (myCur) { myCur.style.display = ''; myCur.style.transform = 'translate(' + e.clientX + 'px,' + e.clientY + 'px)'; } }
   if (e.pointerType === 'mouse' || pts.has(e.pointerId)) sendCursor(e.clientX, e.clientY);
   if (!pts.has(e.pointerId)) return;
   pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -413,12 +445,12 @@ stage.addEventListener('pointermove', (e) => {
   const dx = e.clientX - g.sx, dy = e.clientY - g.sy;
   if (!g.moved && Math.hypot(dx, dy) < (e.pointerType === 'mouse' ? 4 : 9)) return;
   g.moved = true;
-  if (g.type === 'pan') { view.x = g.vx + dx; view.y = g.vy + dy; return applyView(); }
+  if (g.type === 'pan') { view.x = g.vx + dx; view.y = g.vy + dy; return later(); }
   const n = g.n; if (!notes.has(n.id)) return;
   let p;
   if (g.type === 'drag') { const w = toWorld(e.clientX, e.clientY); n.x = Math.round(w.x - g.ox); n.y = Math.round(w.y - g.oy); p = { x: n.x, y: n.y }; }
   else { n.w = Math.round(clamp(g.w0 + dx / view.s, MIN, MAX)); n.h = Math.round(clamp(g.h0 + dy / view.s, MIN, MAX)); p = { w: n.w, h: n.h }; }
-  paint(n);
+  later(n);
   const now = performance.now(); if (now - lastLive > 60) { lastLive = now; op({ t: 'upd', id: n.id, p, live: 1 }); }
 });
 function finish(g) {
@@ -440,14 +472,13 @@ function up(e) {
   } else lastTap = null;
 }
 stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
-stage.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && myCur) myCur.style.display = 'none'; });
 stage.addEventListener('dblclick', (e) => e.preventDefault());
 stage.addEventListener('wheel', (e) => {
   if (e.target.closest('textarea')) return;
   e.preventDefault();
   const wheelMouse = !e.ctrlKey && e.deltaX === 0 && Math.abs(e.deltaY) >= 50 && Number.isInteger(e.deltaY);
   if (e.ctrlKey || e.metaKey || wheelMouse) zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)));
-  else { view.x -= e.deltaX; view.y -= e.deltaY; applyView(); }
+  else { view.x -= e.deltaX; view.y -= e.deltaY; later(); }
   if (me) sendCursor(e.clientX, e.clientY);
 }, { passive: false });
 ['gesturestart', 'gesturechange'].forEach((t) => document.addEventListener(t, (e) => e.preventDefault()));
