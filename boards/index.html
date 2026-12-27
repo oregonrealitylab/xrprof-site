@@ -13,158 +13,94 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&display=swap" rel="stylesheet">
-<style>
-:root{--display:"Pixelify Sans","Courier New",monospace;--ink:#f2f5ee;--void:#000;--water:#0c0f0d;--line:rgba(242,245,238,.28)}
-*{box-sizing:border-box}
-html,body{height:100%;margin:0;background:var(--void);color:var(--ink);font-family:var(--display);overflow:hidden;
-  overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
-button,input,textarea{font:inherit;color:inherit}
-button{cursor:pointer}
-
-/* The board */
-#stage{position:fixed;inset:0;background-color:var(--water);touch-action:none;overflow:hidden;
-  background-image:radial-gradient(rgba(242,245,238,.2) 1.2px,transparent 1.3px)}
-#world{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
-body.placing #stage{cursor:crosshair!important}
-.fx{position:fixed;inset:0;pointer-events:none;z-index:40;transform:translateZ(0);
-  background:radial-gradient(ellipse at center,transparent 62%,rgba(0,0,0,.4) 100%),
-    repeating-linear-gradient(to bottom,transparent 0 2px,rgba(0,0,0,.14) 2px 3px)}
-
-/* Sticky notes */
-.note{position:absolute;left:0;top:0;color:#10130f;box-shadow:5px 5px 0 rgba(0,0,0,.55);outline:2px solid #10130f}
-.note .txt{position:absolute;inset:0;padding:12px 12px 10px;font-size:17px;line-height:1.22;font-weight:500;
-  overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere}
-.note .txt:empty::before{content:"...";opacity:.4}
-.note textarea{position:absolute;inset:0;width:100%;height:100%;padding:12px 12px 10px;border:0;margin:0;resize:none;
-  background:transparent;color:#10130f;font-size:17px;line-height:1.22;font-weight:500;outline:0;
-  -webkit-user-select:text;user-select:text}
-.note.sel{outline:3px solid var(--ink);box-shadow:0 0 0 5px #10130f,9px 9px 0 rgba(0,0,0,.55)}
-.note .by{position:absolute;left:-2px;top:calc(100% + 8px);padding:2px 7px 3px;background:#10130f;color:var(--ink);
-  font-size:13px;white-space:nowrap;border:2px solid var(--ink);opacity:0;pointer-events:none;transition:opacity .12s}
-.note:hover .by,.note.sel .by{opacity:1}
-.note .badge{position:absolute;top:-14px;display:none;align-items:center;gap:4px;padding:3px 7px 3px 5px;
-  background:#10130f;color:var(--ink);border:2px solid var(--ink);font-size:15px;font-weight:700;line-height:1}
-.note .badge svg{width:13px;height:13px;fill:currentColor;display:block}
-.note .vote{right:-12px;pointer-events:none}
-.note .vote.on{display:flex}
-.note .vote.mine{background:var(--ink);color:#10130f;border-color:#10130f}
-.note .vote.pop{animation:pop .28s steps(4)}
-@keyframes pop{0%{transform:scale(1)}50%{transform:scale(1.5)}100%{transform:scale(1)}}
-.note .cbtn{left:-12px;cursor:pointer;padding:4px 7px 4px 6px}
-.note .cbtn.has,.note:hover .cbtn,.note.sel .cbtn{display:flex}
-.note .cbtn:hover{background:var(--ink);color:#10130f;border-color:#10130f}
-.note .cbtn span:empty{display:none}
-@media (pointer:coarse){.note .cbtn{padding:7px 10px 7px 9px;top:-20px;left:-14px}}
-.note .handle{position:absolute;right:-11px;bottom:-11px;width:22px;height:22px;display:none;cursor:nwse-resize;
-  background:var(--ink);border:3px solid #10130f;touch-action:none}
-.note.sel.mine .handle{display:block}
-@media (pointer:coarse){.note .handle{width:30px;height:30px;right:-15px;bottom:-15px}}
-
-/* Cursors */
-#cursors{position:fixed;inset:0;pointer-events:none;z-index:30;overflow:hidden}
-.cur{position:absolute;left:0;top:0;transition:transform .09s linear;will-change:transform}
-.cur svg{display:block;overflow:visible}
-.cur .nm{position:absolute;left:14px;bottom:100%;margin-bottom:1px;padding:1px 6px 2px;font-size:13px;font-weight:700;line-height:1.1;
-  white-space:nowrap;color:#10130f;border:2px solid #10130f}
-
-/* Chrome */
-.hud{position:fixed;z-index:50;touch-action:manipulation}
-.box{background:rgba(2,3,3,.92);border:2px solid var(--ink);box-shadow:4px 4px 0 rgba(0,0,0,.6)}
-#top{left:max(10px,env(safe-area-inset-left));top:max(10px,env(safe-area-inset-top));display:flex;align-items:center;gap:8px;max-width:calc(100vw - 120px)}
-#top a{color:var(--ink);text-decoration:none;font-weight:700;font-size:18px;padding:5px 10px 6px}
-#top .room{font-size:14px;opacity:.75;padding-right:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#status,#role{font-size:13px;padding:4px 8px 5px;display:none;white-space:nowrap}
-#status.show,#role.show{display:block}
-#role{background:var(--ink);color:#10130f;font-weight:700}
-#who{right:max(10px,env(safe-area-inset-right));top:max(10px,env(safe-area-inset-top));text-align:right}
-#who button{background:rgba(2,3,3,.92);border:2px solid var(--ink);padding:5px 10px 6px;font-size:15px;font-weight:700;box-shadow:4px 4px 0 rgba(0,0,0,.6)}
-#roster{display:none;margin-top:8px;padding:8px 10px;max-height:50vh;overflow:auto;text-align:left;min-width:150px}
-#roster.open{display:block}
-#roster div{display:flex;align-items:center;gap:8px;font-size:15px;padding:2px 0;white-space:nowrap}
-#zoom{left:max(10px,env(safe-area-inset-left));bottom:max(12px,env(safe-area-inset-bottom));display:flex;flex-direction:column}
-#zoom button{width:38px;height:36px;background:none;border:0;font-size:20px;font-weight:700}
-#zoom button+button{border-top:2px solid var(--line)}
-#dock{left:50%;transform:translateX(-50%);bottom:max(12px,env(safe-area-inset-bottom));display:flex;align-items:center;justify-content:center;
-  flex-wrap:wrap;gap:8px 10px;padding:8px 10px;max-width:calc(100vw - 110px)}
-.btn{background:none;border:2px solid var(--ink);padding:6px 11px 7px;font-size:15px;font-weight:700;white-space:nowrap}
-.btn:disabled{opacity:.3;cursor:default}
-.btn.solid{background:var(--ink);color:#10130f}
-body.placing #add{background:#ffe066}
-#swatches{display:flex;gap:5px}
-#swatches button{width:26px;height:26px;border:2px solid #10130f;outline:2px solid transparent;padding:0}
-#swatches button.on{outline-color:var(--ink)}
-#hint{left:50%;transform:translateX(-50%);bottom:calc(max(12px,env(safe-area-inset-bottom)) + 108px);padding:6px 12px 7px;font-size:14px;
-  text-align:center;max-width:90vw;opacity:0;transition:opacity .2s;pointer-events:none}
-#hint.show{opacity:1}
-
-/* Comment thread */
-#thread{right:max(10px,env(safe-area-inset-right));top:calc(max(10px,env(safe-area-inset-top)) + 48px);bottom:calc(max(12px,env(safe-area-inset-bottom)) + 70px);
-  width:320px;display:none;flex-direction:column;z-index:55;background:#020303}
-#thread.open{display:flex}
-#thread header{display:flex;align-items:center;justify-content:space-between;padding:8px 8px 8px 12px;border-bottom:2px solid var(--line);font-weight:700;font-size:17px}
-#thread header button{background:none;border:2px solid var(--ink);width:30px;height:30px;font-weight:700;font-size:16px;line-height:1;padding:0}
-#tNote{margin:10px 12px 0;padding:8px 10px;color:#10130f;font-size:14px;line-height:1.25;max-height:4.9em;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere}
-#tBy{margin:4px 12px 8px;font-size:12px;opacity:.7}
-#tList{flex:1;overflow-y:auto;padding:4px 12px 10px;border-top:2px solid var(--line);overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
-  -webkit-user-select:text;user-select:text}
-#tList .c{padding:8px 0;border-bottom:1px dashed var(--line);font-size:15px;line-height:1.3;overflow-wrap:anywhere;white-space:pre-wrap}
-#tList .c b{display:flex;justify-content:space-between;align-items:center;font-size:13px;margin-bottom:2px}
-#tList .c b button{background:none;border:0;font-size:12px;opacity:.6;padding:2px 4px;text-decoration:underline}
-#tList .none{padding:16px 0;opacity:.6;font-size:14px}
-#tForm{display:flex;gap:8px;padding:10px 12px 12px;border-top:2px solid var(--line)}
-#cIn{flex:1;min-width:0;padding:8px 10px;font-size:16px;background:#000;border:2px solid var(--ink);border-radius:0;outline:0;-webkit-user-select:text;user-select:text}
-@media (max-width:640px){#dock{max-width:calc(100vw - 20px);bottom:max(10px,env(safe-area-inset-bottom))}
-  #zoom{bottom:calc(max(10px,env(safe-area-inset-bottom)) + 112px)}
-  #thread{left:8px;right:8px;width:auto;top:auto;bottom:max(8px,env(safe-area-inset-bottom));height:min(62vh,460px)}}
-
-/* Join and message screens */
-.overlay{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.82);padding:20px}
-.overlay.hide{display:none}
-.overlay .card{width:min(360px,100%);padding:22px 22px 24px;text-align:center}
-.overlay h1{margin:0 0 4px;font-size:30px;letter-spacing:1px;overflow-wrap:anywhere}
-.overlay p{margin:0 0 18px;font-size:15px;opacity:.8}
-.overlay label{display:block;font-size:15px;margin:0 0 8px}
-.field{width:100%;padding:10px 12px;font-size:22px;text-align:center;background:#000;border:2px solid var(--ink);border-radius:0;outline:0;
-  -webkit-user-select:text;user-select:text}
-.field:focus{box-shadow:0 0 0 3px rgba(242,245,238,.3)}
-#count{font-size:13px;opacity:.6;margin:6px 0 14px}
-#pwRow{display:none;margin-bottom:16px}
-#pwRow.show{display:block}
-#joinErr{min-height:18px;font-size:14px;color:#ff8fa3;margin:0 0 10px;opacity:1}
-#go,#msgBtn{width:100%;padding:10px;font-size:20px;font-weight:700;background:var(--ink);color:#10130f;border:0}
-#go:disabled{opacity:.35}
-</style>
+<link rel="stylesheet" href="board.css?v=4">
 </head>
 <body>
-<div id="stage"><div id="world"></div></div>
+<div id="stage"><div id="world"><svg id="links" aria-hidden="true"></svg><svg id="ink" aria-hidden="true"></svg></div></div>
 <div id="cursors"></div>
 <div class="fx"></div>
 
 <div id="top" class="hud">
   <div class="box" style="display:flex;align-items:center;min-width:0"><a href="../" title="xrprof home">xrprof</a><span class="room" id="room"></span></div>
-  <div id="role" class="box">INSTRUCTOR</div>
-  <div id="status" class="box"></div>
+  <button id="toolsBtn" class="box chip solid hide" type="button">INSTRUCTOR TOOLS</button>
+  <button id="outBtn" class="box chip hide" type="button">OUTLINE</button>
+  <button id="pollBtn" class="box chip alert hide" type="button">POLL</button>
+  <div id="lockChip" class="box chip alert hide"></div>
+  <div id="status" class="box chip hide"></div>
 </div>
+<div id="timer" class="hud box" role="timer" aria-live="off"></div>
 <div id="who" class="hud"><button id="whoBtn" type="button" aria-expanded="false">0 here</button><div id="roster" class="box"></div></div>
-<div id="zoom" class="hud box"><button id="zin" type="button" aria-label="Zoom in">+</button><button id="zout" type="button" aria-label="Zoom out">&minus;</button><button id="zfit" type="button" aria-label="Show all notes" style="font-size:14px">ALL</button></div>
+<div id="zoom" class="hud box"><button id="zin" type="button" aria-label="Zoom in">+</button><button id="zout" type="button" aria-label="Zoom out">&minus;</button><button id="zfit" type="button" aria-label="Show everything" style="font-size:14px">ALL</button></div>
 <div id="hint" class="hud box"></div>
 <div id="dock" class="hud box">
   <button id="add" class="btn solid" type="button">+ NOTE</button>
-  <div id="swatches" role="group" aria-label="Note color"></div>
-  <button id="edit" class="btn" type="button" disabled>EDIT</button>
+  <button id="imgBtn" class="btn" type="button">+ IMAGE</button>
+  <button id="drawBtn" class="btn hide" type="button">DRAW</button>
+  <button id="undoBtn" class="btn hide" type="button">UNDO</button>
+  <div id="swatches" role="group" aria-label="Color"></div>
   <button id="del" class="btn" type="button" disabled>DELETE</button>
+  <input id="file" type="file" accept="image/*" hidden>
 </div>
 
-<aside id="thread" class="hud box" aria-label="Comments">
-  <header><span id="tTitle">Comments</span><button id="tClose" type="button" aria-label="Close comments">X</button></header>
+<aside id="outline" class="hud box panel" aria-label="Session outline">
+  <header><span id="oTitle">Session outline</span><button id="oClose" class="x" type="button" aria-label="Close outline">X</button></header>
+  <div id="oList"></div>
+</aside>
+
+<aside id="polls" class="hud box panel" aria-label="Polls">
+  <header><span>Poll</span><button id="pClose" class="x" type="button" aria-label="Hide poll">X</button></header>
+  <div id="pList"></div>
+</aside>
+
+<aside id="thread" class="hud box panel" aria-label="Comments">
+  <header><span id="tTitle">Comments</span><button id="tClose" class="x" type="button" aria-label="Close comments">X</button></header>
   <div id="tNote"></div>
   <div id="tBy"></div>
   <div id="tList"></div>
   <form id="tForm" autocomplete="off">
-    <input id="cIn" maxlength="200" placeholder="Add a comment" aria-label="Add a comment" enterkeyhint="send">
+    <input id="cIn" class="in" maxlength="200" placeholder="Add a comment" aria-label="Add a comment" enterkeyhint="send">
     <button class="btn solid" type="submit">SEND</button>
   </form>
 </aside>
+
+<div id="tools" class="overlay hide">
+  <div class="box card">
+    <header><span>Instructor tools</span><button id="xTools" class="x" type="button" aria-label="Close tools">X</button></header>
+    <section>
+      <h3>BOARD</h3>
+      <label class="tog"><input id="tLock" type="checkbox"> Lock the board (only you can change it)</label>
+      <label class="tog"><input id="tDraw" type="checkbox"> Let everyone draw (off: only you)</label>
+      <div class="row"><button id="tExport" class="btn" type="button">EXPORT AS IMAGE</button><button id="tClearInk" class="btn warn" type="button">ERASE ALL DRAWINGS</button></div>
+    </section>
+    <section>
+      <h3>TIMER</h3>
+      <div class="row"><input id="tMin" class="in" type="number" min="0" max="360" step="1" value="5" style="flex:0 0 90px" aria-label="Minutes"><span>minutes</span>
+        <button id="tStart" class="btn solid" type="button">START</button><button id="tStop" class="btn" type="button">STOP</button></div>
+    </section>
+    <section>
+      <h3>BROADCAST MESSAGE</h3>
+      <div class="row"><input id="tMsg" class="in" maxlength="280" placeholder="Shown to everyone on the board" aria-label="Broadcast message"><button id="tSend" class="btn solid" type="button">SEND</button></div>
+    </section>
+    <section>
+      <h3>SESSION OUTLINE</h3>
+      <textarea id="tOutline" class="in" rows="6" placeholder="One task per line&#10;- start a line with a dash for a sub-task" aria-label="Session outline"></textarea>
+      <div class="row"><button id="tOutSave" class="btn solid" type="button">SAVE OUTLINE</button></div>
+      <small>Everyone can see the outline. Only you can tick tasks off, by clicking them in the Outline panel.</small>
+    </section>
+    <section>
+      <h3>POLLS</h3>
+      <input id="tQ" class="in" maxlength="160" placeholder="Question" aria-label="Poll question" style="width:100%">
+      <textarea id="tOpts" class="in" rows="3" placeholder="One answer per line (2 to 6)" aria-label="Poll answers" style="margin-top:8px"></textarea>
+      <div class="row"><button id="tPollAdd" class="btn solid" type="button">ADD POLL</button></div>
+      <small>Answers are anonymous. Publishing puts the results on the board as a permanent panel.</small>
+      <div id="tPolls"></div>
+    </section>
+  </div>
+</div>
+
+<div id="bcast" class="overlay hide">
+  <div class="box card"><small id="bFrom">FROM YOUR INSTRUCTOR</small><p id="bText"></p><button id="bOk" class="big" type="button">GOT IT</button></div>
+</div>
 
 <div id="join" class="overlay hide">
   <form class="box card" id="joinForm" autocomplete="off">
@@ -178,526 +114,14 @@ body.placing #add{background:#ffe066}
       <input id="pw" class="field" type="password" maxlength="64" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go">
     </div>
     <div id="joinErr" role="alert"></div>
-    <button id="go" type="submit" disabled>JOIN</button>
+    <button id="go" class="big" type="submit" disabled>JOIN</button>
   </form>
 </div>
 <div id="msg" class="overlay">
-  <div class="box card"><h1 id="msgTitle">LOADING</h1><p id="msgText">Finding your board...</p><button id="msgBtn" type="button" style="display:none">RELOAD</button></div>
+  <div class="box card"><h1 id="msgTitle">LOADING</h1><p id="msgText">Finding your board...</p><button id="msgBtn" class="big" type="button" style="display:none">RELOAD</button></div>
 </div>
 
-<script>
-(() => {
-'use strict';
-const NOTE_COLORS = ['#ffe066','#ffb454','#ff8fa3','#d4a8ff','#8fd3ff','#7ee8c7','#b9f27c','#f2f5ee'];
-const CUR_COLORS = ['#ff5d5d','#ff9f1c','#ffd60a','#8ae234','#2ee6a8','#35c9ff','#7c93ff','#b983ff','#ff6ad5','#f2f5ee'];
-const SHAPES = [
-  ['turtle', ['...###...','#..###..#','.#######.','..#####..','..#####..','..#####..','.#######.','#..###..#','....#....']],
-  ['fish',   ['.........','..###...#','.#####.##','#.#######','#########','.#####.##','..###...#','.........','.........']],
-  ['crab',   ['#.#...#.#','##.....##','.#.###.#.','.#######.','#########','.#######.','#.#####.#','#.#...#.#','.........']],
-  ['boat',   ['....#....','....##...','....###..','....####.','....#....','#########','.#######.','..#####..','.........']],
-  ['anchor', ['...###...','...#.#...','...###...','.#######.','....#....','#...#...#','#...#...#','.#######.','..#####..']],
-  ['star',   ['....#....','....#....','...###...','#########','.#######.','..#####..','..#####..','.##...##.','.#.....#.']],
-  ['heart',  ['.##...##.','####.####','#########','#########','.#######.','..#####..','...###...','....#....','.........']],
-  ['gem',    ['....#....','...###...','..#####..','.#######.','#########','.#######.','..#####..','...###...','....#....']],
-  ['ghost',  ['..#####..','.#######.','##.###.##','##.###.##','#########','#########','#########','#.##.##.#','.........']],
-  ['bolt',   ['....###..','...###...','..###....','.######..','...###...','..###....','.###.....','.#.......','.........']],
-];
-const COLOR_NAMES = ['red','orange','yellow','green','mint','blue','indigo','purple','pink','white'];
-const MAX_NAME = 8, MAX_TEXT = 200, MIN = 90, MAX = 520, MAX_COMMENTS = 50;
-
-const $ = (id) => document.getElementById(id);
-const stage = $('stage'), world = $('world'), cursors = $('cursors');
-const slug = (new URLSearchParams(location.search).get('b') || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 48);
-const local = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
-const API = local ? 'http://' + location.hostname + ':8787' : 'https://boards.xrprof.org';
-const WS_URL = API.replace(/^http/, 'ws') + '/room/' + slug;
-
-const rid = (n) => { const a = new Uint8Array(n); crypto.getRandomValues(a); return Array.from(a, (b) => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join(''); };
-const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
-
-function icon(shape, color, px) {
-  let r = '';
-  SHAPES[shape][1].forEach((row, y) => { for (let x = 0; x < row.length; x++) if (row[x] === '#') r += '<rect x="' + (x + 2) + '" y="' + (y + 2) + '" width="1" height="1"/>'; });
-  r = '<rect width="2" height="1"/><rect y="1" width="1" height="1"/>' + r;
-  return '<svg viewBox="0 0 11 11" width="' + 11 * px + '" height="' + 11 * px + '" shape-rendering="crispEdges" aria-hidden="true" style="overflow:visible">' +
-    '<g fill="#000" stroke="#000" stroke-width=".7">' + r + '</g><g fill="' + CUR_COLORS[color] + '">' + r + '</g></svg>';
-}
-const UP = '<svg viewBox="0 0 7 7" shape-rendering="crispEdges" aria-hidden="true"><rect x="3" width="1" height="7"/><rect x="2" y="1" width="3" height="1"/><rect x="1" y="2" width="5" height="1"/><rect y="3" width="7" height="1"/></svg>';
-const BUBBLE = '<svg viewBox="0 0 7 7" shape-rendering="crispEdges" aria-hidden="true"><rect width="7" height="5"/><rect x="1" y="5" width="2" height="1"/><rect x="1" y="6" width="1" height="1"/></svg>';
-
-/* ---------- state ---------- */
-const view = { x: 0, y: 0, s: 1 };
-const notes = new Map(), els = new Map(), users = new Map();
-let me = null, sel = null, editing = null, placing = false, noteColor = 0, ztop = 1, thread = null;
-let ws = null, online = false, retry = 0, queue = [], pingTimer = 0, dead = false;
-let info = null, token = '';
-
-/* ---------- view ---------- */
-const toWorld = (sx, sy) => ({ x: (sx - view.x) / view.s, y: (sy - view.y) / view.s });
-function applyView() {
-  world.style.transform = 'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.s + ')';
-  const g = 28 * view.s;
-  stage.style.backgroundSize = g + 'px ' + g + 'px';
-  stage.style.backgroundPosition = view.x + 'px ' + view.y + 'px';
-  users.forEach(placeCursor);
-}
-let raf = 0, viewDirty = false; const dirty = new Set();
-function later(n) {
-  if (n) dirty.add(n); else viewDirty = true;
-  if (!raf) raf = requestAnimationFrame(() => { raf = 0; if (viewDirty) { viewDirty = false; applyView(); } dirty.forEach((d) => { if (notes.has(d.id)) place(d); }); dirty.clear(); });
-}
-function zoomAt(sx, sy, f) {
-  const s = clamp(view.s * f, 0.2, 3), k = s / view.s;
-  view.x = sx - (sx - view.x) * k; view.y = sy - (sy - view.y) * k; view.s = s; later();
-}
-function fitAll() {
-  if (!notes.size) { view.s = 1; view.x = innerWidth / 2; view.y = innerHeight / 2; return applyView(); }
-  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
-  notes.forEach((n) => { x0 = Math.min(x0, n.x); y0 = Math.min(y0, n.y); x1 = Math.max(x1, n.x + n.w); y1 = Math.max(y1, n.y + n.h); });
-  const pad = 70, s = clamp(Math.min((innerWidth - pad * 2) / (x1 - x0), (innerHeight - pad * 2 - 90) / (y1 - y0)), 0.2, 1.2);
-  view.s = s; view.x = innerWidth / 2 - (x0 + x1) / 2 * s; view.y = (innerHeight - 90) / 2 - (y0 + y1) / 2 * s; applyView();
-}
-
-/* ---------- notes ---------- */
-const isMine = (n) => !!n && !!me && n.by.uid === me.uid;
-const canEdit = (n) => !!n && !!me && (me.admin || n.by.uid === me.uid);
-function place(n) {
-  const el = els.get(n.id); if (!el) return;
-  el.style.transform = 'translate(' + n.x + 'px,' + n.y + 'px)'; el.style.width = n.w + 'px'; el.style.height = n.h + 'px';
-}
-function paint(n) {
-  let el = els.get(n.id);
-  if (!el) {
-    el = document.createElement('div'); el.className = 'note'; el.dataset.id = n.id;
-    const txt = document.createElement('div'); txt.className = 'txt';
-    const vote = document.createElement('div'); vote.className = 'badge vote'; vote.innerHTML = UP + '<span></span>';
-    const cbtn = document.createElement('div'); cbtn.className = 'badge cbtn'; cbtn.innerHTML = BUBBLE + '<span></span>'; cbtn.setAttribute('role', 'button');
-    const by = document.createElement('div'); by.className = 'by';
-    const handle = document.createElement('div'); handle.className = 'handle';
-    el.append(txt, vote, cbtn, by, handle); world.append(el); els.set(n.id, el);
-  }
-  place(n);
-  el.style.background = NOTE_COLORS[n.c] || NOTE_COLORS[0];
-  el.classList.toggle('mine', canEdit(n)); el.classList.toggle('sel', sel === n.id);
-  if (editing !== n.id) el.querySelector('.txt').textContent = n.text;
-  el.querySelector('.by').textContent = 'by ' + (isMine(n) ? n.by.name + ' (you)' : n.by.name);
-  const v = el.querySelector('.vote'), count = n.votes.length;
-  v.classList.toggle('on', count > 0); v.classList.toggle('mine', !!me && n.votes.includes(me.uid));
-  v.lastChild.textContent = count;
-  const c = el.querySelector('.cbtn'), cc = (n.cm || []).length;
-  c.classList.toggle('has', cc > 0); c.lastChild.textContent = cc || '';
-  c.setAttribute('aria-label', cc ? cc + ' comments, open thread' : 'Add a comment');
-  el.setAttribute('aria-label', 'Note by ' + n.by.name + ', ' + count + ' upvotes, ' + cc + ' comments');
-}
-function drop(id) { const el = els.get(id); if (el) el.remove(); els.delete(id); notes.delete(id); if (sel === id) select(null); if (editing === id) editing = null; if (thread === id) closeThread(); }
-function select(id) {
-  if (sel === id) return;
-  const prev = sel; sel = id;
-  if (prev && notes.has(prev)) paint(notes.get(prev));
-  if (id && notes.has(id)) { const n = notes.get(id); els.get(id).style.zIndex = ++ztop; paint(n); if (canEdit(n)) setColor(n.c, false); }
-  syncDock();
-}
-function syncDock() {
-  const ok = canEdit(notes.get(sel));
-  $('edit').disabled = !ok; $('del').disabled = !ok;
-  [...$('swatches').children].forEach((b, i) => b.classList.toggle('on', i === noteColor));
-}
-function setColor(i, apply) {
-  noteColor = i; store.set('xrb:color', i);
-  const n = notes.get(sel);
-  if (apply && canEdit(n) && n.c !== i) { n.c = i; paint(n); if (thread === n.id) renderThread(); op({ t: 'upd', id: n.id, p: { c: i } }); }
-  syncDock();
-}
-function addNote(wx, wy) {
-  const n = { id: rid(12), x: Math.round(wx - 90), y: Math.round(wy - 90), w: 180, h: 180, c: noteColor, text: '', by: { uid: me.uid, name: me.name }, votes: [], cm: [] };
-  notes.set(n.id, n); paint(n); op({ t: 'add', note: n });
-  setPlacing(false); select(n.id); startEdit(n.id);
-}
-function startEdit(id) {
-  const n = notes.get(id); if (!canEdit(n) || editing) return;
-  editing = id;
-  const el = els.get(id), ta = document.createElement('textarea');
-  ta.maxLength = MAX_TEXT; ta.value = n.text; ta.setAttribute('aria-label', 'Note text'); ta.placeholder = 'Type here';
-  el.querySelector('.txt').style.visibility = 'hidden'; el.insertBefore(ta, el.firstChild);
-  ta.addEventListener('blur', endEdit);
-  ta.addEventListener('keydown', (e) => { if (e.key === 'Escape' || (e.key === 'Enter' && (e.metaKey || e.ctrlKey))) ta.blur(); e.stopPropagation(); });
-  ta.focus({ preventScroll: true });
-}
-function endEdit() {
-  const id = editing; if (!id) return; editing = null;
-  const el = els.get(id), n = notes.get(id); if (!el) return;
-  const ta = el.querySelector('textarea'); if (!ta) return;
-  const text = ta.value.slice(0, MAX_TEXT); ta.remove(); el.querySelector('.txt').style.visibility = '';
-  window.scrollTo(0, 0);
-  if (n && text !== n.text) { n.text = text; op({ t: 'upd', id, p: { text } }); }
-  if (n) { paint(n); if (thread === id) renderThread(); }
-}
-function vote(id) {
-  const n = notes.get(id); if (!n || !me) return;
-  const i = n.votes.indexOf(me.uid); if (i >= 0) n.votes.splice(i, 1); else n.votes.push(me.uid);
-  paint(n);
-  const v = els.get(id).querySelector('.vote'); v.classList.remove('pop'); void v.offsetWidth; v.classList.add('pop');
-  op({ t: 'vote', id });
-}
-function setPlacing(on) {
-  placing = on; document.body.classList.toggle('placing', on);
-  hint(on ? 'Tap where you want your note' : '', on ? 0 : 1);
-}
-let hintTimer = 0;
-function hint(text, ms) {
-  clearTimeout(hintTimer); const h = $('hint');
-  if (!text) return h.classList.remove('show');
-  h.textContent = text; h.classList.add('show');
-  if (ms) hintTimer = setTimeout(() => h.classList.remove('show'), ms);
-}
-
-/* ---------- comments ---------- */
-function openThread(id) {
-  if (!notes.has(id)) return;
-  thread = id; $('thread').classList.add('open'); select(id); renderThread(true);
-  if (!matchMedia('(pointer:coarse)').matches) $('cIn').focus({ preventScroll: true });
-}
-function closeThread() { thread = null; $('thread').classList.remove('open'); $('cIn').blur(); }
-function renderThread(toEnd) {
-  const n = notes.get(thread); if (!n) return closeThread();
-  const list = $('tList'), cm = n.cm || [], atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
-  $('tTitle').textContent = 'Comments' + (cm.length ? ' (' + cm.length + ')' : '');
-  $('tNote').textContent = n.text || '...'; $('tNote').style.background = NOTE_COLORS[n.c] || NOTE_COLORS[0];
-  $('tBy').textContent = 'Note by ' + n.by.name;
-  list.textContent = '';
-  if (!cm.length) { const d = document.createElement('div'); d.className = 'none'; d.textContent = 'No comments yet. Be the first.'; list.append(d); }
-  cm.forEach((c) => {
-    const d = document.createElement('div'), b = document.createElement('b'), who = document.createElement('span');
-    d.className = 'c'; who.textContent = c.by.name + (me && c.by.uid === me.uid ? ' (you)' : ''); b.append(who);
-    if (me && (me.admin || c.by.uid === me.uid)) {
-      const x = document.createElement('button'); x.type = 'button'; x.textContent = 'delete';
-      x.addEventListener('click', () => { n.cm = (n.cm || []).filter((k) => k.id !== c.id); paint(n); renderThread(); op({ t: 'cdel', id: n.id, cid: c.id }); });
-      b.append(x);
-    }
-    d.append(b, document.createTextNode(c.text)); list.append(d);
-  });
-  if (toEnd || atEnd) list.scrollTop = list.scrollHeight;
-}
-$('tClose').addEventListener('click', closeThread);
-$('tForm').addEventListener('submit', (e) => {
-  e.preventDefault();
-  const n = notes.get(thread), text = $('cIn').value.trim().slice(0, MAX_TEXT);
-  if (!n || !text || !me) return;
-  n.cm = n.cm || [];
-  if (n.cm.length >= MAX_COMMENTS) return hint('This note has reached ' + MAX_COMMENTS + ' comments', 3000);
-  const c = { id: rid(10), text, by: { uid: me.uid, name: me.name }, t: Date.now() };
-  n.cm.push(c); $('cIn').value = ''; paint(n); renderThread(true); op({ t: 'cmt', id: n.id, c });
-});
-
-/* ---------- cursors and people ---------- */
-function cursorEl(u) {
-  const el = document.createElement('div'); el.className = 'cur'; el.style.display = 'none';
-  el.innerHTML = icon(u.shape, u.color, 3);
-  const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = u.name; nm.style.background = CUR_COLORS[u.color];
-  el.append(nm); cursors.append(el); return el;
-}
-function placeCursor(u) {
-  if (!u.el || u.x == null) return;
-  u.el.style.display = '';
-  u.el.style.transform = 'translate(' + (u.x * view.s + view.x) + 'px,' + (u.y * view.s + view.y) + 'px)';
-}
-function addUser(d) {
-  const old = users.get(d.uid); if (old && old.el) old.el.remove();
-  const u = { uid: d.uid, name: d.name, shape: d.shape, color: d.color, x: null, y: null };
-  u.el = cursorEl(u); users.set(u.uid, u); roster();
-}
-function removeUser(uid) { const u = users.get(uid); if (u && u.el) u.el.remove(); users.delete(uid); roster(); }
-function roster() {
-  const n = users.size + (me ? 1 : 0);
-  $('whoBtn').textContent = n + ' here';
-  const r = $('roster'); r.textContent = '';
-  const row = (u, you) => { const d = document.createElement('div'); d.innerHTML = icon(u.shape, u.color, 2); d.append(document.createTextNode(u.name + (you ? ' (you)' : ''))); r.append(d); };
-  if (me) row(me, true);
-  [...users.values()].sort((a, b) => a.name.localeCompare(b.name)).forEach((u) => row(u, false));
-}
-// Your own cursor is a real system cursor image (shape + name), so it never trails the pointer.
-function cursorImage(scale) {
-  const px = 3, lh = 18, ic = 11 * px, c = document.createElement('canvas'), g = c.getContext('2d');
-  const font = '700 13px "Pixelify Sans","Courier New",monospace';
-  g.font = font; const lw = Math.ceil(g.measureText(me.name).width) + 12;
-  const W = Math.min(128, Math.max(ic + 2, 15 + lw)), H = lh + ic + 3;
-  c.width = W * scale; c.height = H * scale; g.scale(scale, scale);
-  g.fillStyle = '#10130f'; g.fillRect(14, 0, lw, lh); g.fillStyle = CUR_COLORS[me.color]; g.fillRect(16, 2, lw - 4, lh - 4);
-  g.fillStyle = '#10130f'; g.font = font; g.textBaseline = 'middle'; g.fillText(me.name, 20, lh / 2 + 0.5);
-  const cells = [[0, 0], [1, 0], [0, 1]];
-  SHAPES[me.shape][1].forEach((row, y) => { for (let x = 0; x < row.length; x++) if (row[x] === '#') cells.push([x + 2, y + 2]); });
-  const ox = 1, oy = lh + 1;
-  g.fillStyle = '#000'; cells.forEach(([x, y]) => g.fillRect(ox + x * px - 1, oy + y * px - 1, px + 2, px + 2));
-  g.fillStyle = CUR_COLORS[me.color]; cells.forEach(([x, y]) => g.fillRect(ox + x * px, oy + y * px, px, px));
-  return { url: c.toDataURL('image/png'), hot: ' ' + ox + ' ' + oy + ', auto' };
-}
-function setMyCursor() {
-  if (!me) return;
-  try {
-    const a = cursorImage(1), b = cursorImage(2);
-    stage.style.cursor = 'url("' + a.url + '")' + a.hot;
-    stage.style.cursor = '-webkit-image-set(url("' + a.url + '") 1x, url("' + b.url + '") 2x)' + a.hot;
-    stage.style.cursor = 'image-set(url("' + a.url + '") 1x, url("' + b.url + '") 2x)' + a.hot;
-  } catch {}
-}
-if (document.fonts && document.fonts.ready) document.fonts.ready.then(setMyCursor);
-let lastSent = 0, pendingCur = null, curTimer = 0;
-function sendCursor(sx, sy) {
-  const w = toWorld(sx, sy); pendingCur = { t: 'cur', x: Math.round(w.x), y: Math.round(w.y) };
-  const wait = 70 - (performance.now() - lastSent);
-  if (wait <= 0) flushCur(); else if (!curTimer) curTimer = setTimeout(flushCur, wait);
-}
-function flushCur() { curTimer = 0; if (pendingCur && online) { ws.send(JSON.stringify(pendingCur)); lastSent = performance.now(); } pendingCur = null; }
-
-/* ---------- access ---------- */
-const fresh = (k) => { const a = store.get(k); return a && a.e > Date.now() && typeof a.t === 'string' ? a.t : ''; };
-async function ask(t) {
-  const r = await fetch(API + '/api/board/' + slug, { headers: t ? { Authorization: 'Bearer ' + t } : {} });
-  if (r.status === 404) return 'missing';
-  if (!r.ok) throw new Error('lookup');
-  info = await r.json(); return info.authorized ? 'ok' : 'locked';
-}
-// Is this board there, and may we open it? Tries the instructor sign-in first, then this folder's saved access.
-async function lookup() {
-  try {
-    const a = fresh('xrb:admin');
-    let s = await ask(a); if (s === 'missing') return s;
-    if (s === 'ok') { token = a; return s; }
-    const f = fresh('xrb:tok:' + info.folder.id);
-    if (f) { s = await ask(f); if (s === 'ok') { token = f; return s; } }
-    token = ''; return s;
-  } catch { return 'offline'; }
-}
-function screen(title, text, reload) {
-  $('msgTitle').textContent = title; $('msgText').textContent = text; $('msgBtn').style.display = reload ? '' : 'none';
-  $('msg').classList.remove('hide'); $('join').classList.add('hide');
-}
-$('msgBtn').addEventListener('click', () => location.reload());
-function showJoin(needPw, note) {
-  $('msg').classList.add('hide'); $('join').classList.remove('hide');
-  $('joinTitle').textContent = info.name; $('joinSub').textContent = info.folder.name;
-  $('room').textContent = '/ ' + info.name; document.title = info.name + ' | xrprof boards';
-  $('pwRow').classList.toggle('show', needPw); $('pw').required = needPw; $('pw').value = '';
-  $('joinErr').textContent = note || '';
-  setTimeout(() => (me && needPw ? $('pw') : nameIn).focus(), 50);
-}
-
-/* ---------- connection ---------- */
-function status(text) { const s = $('status'); s.textContent = text || ''; s.classList.toggle('show', !!text); }
-function op(m) { if (online) ws.send(JSON.stringify(m)); else if (!m.live) { queue.push(m); if (queue.length > 300) queue.shift(); } }
-async function connect(first, assign) {
-  if (dead) return;
-  if (!first) {
-    const s = await lookup();
-    if (s === 'missing') return removed();
-    if (s === 'locked') return showJoin(true, 'The class password changed. Enter the new one.');
-    if (s === 'offline') return again();
-  }
-  let sock;
-  try { sock = new WebSocket(WS_URL, ['xrb', token || 'none']); } catch { return again(); }
-  ws = sock;
-  sock.onopen = () => sock.send(JSON.stringify({ t: 'hello', uid: me.uid, name: me.name, shape: me.shape, color: me.color, fresh: !!assign }));
-  sock.onmessage = (e) => { if (e.data === 'pong') return; let m; try { m = JSON.parse(e.data); } catch { return; } handle(m, first); };
-  sock.onclose = (e) => { if (ws !== sock) return; online = false; clearInterval(pingTimer); if (e.code === 4004) removed(); else again(); };
-  sock.onerror = () => {};
-}
-function again() {
-  if (dead) return;
-  status(retry ? 'Reconnecting... your notes are kept' : 'Connecting...');
-  setTimeout(() => connect(false, false), Math.min(5000, 400 * Math.pow(1.7, retry++)));
-}
-function removed() { dead = true; online = false; status(''); screen('BOARD REMOVED', 'Your instructor removed this board.'); }
-function handle(m, first) {
-  switch (m.t) {
-    case 'init': {
-      online = true; retry = 0; status('');
-      me.shape = m.you.shape; me.color = m.you.color; me.name = m.you.name; me.admin = !!m.you.admin;
-      store.set('xrb:me', { uid: me.uid, name: me.name, shape: me.shape, color: me.color, room: slug });
-      $('role').classList.toggle('show', me.admin);
-      setMyCursor();
-      [...users.keys()].forEach(removeUser); m.users.forEach(addUser);
-      const keepEditing = editing;
-      [...notes.keys()].forEach((id) => { if (!m.notes.some((n) => n.id === id) && id !== keepEditing) drop(id); });
-      m.notes.forEach((n) => { if (n.id === keepEditing) n.text = notes.get(n.id) ? notes.get(n.id).text : n.text; notes.set(n.id, n); paint(n); });
-      // Anything done while offline is replayed on top of what the board has now.
-      const q = queue; queue = [];
-      q.forEach((o) => {
-        if (o.t === 'add' && !notes.has(o.note.id)) { notes.set(o.note.id, o.note); paint(o.note); }
-        if (o.t === 'cmt' && notes.has(o.id)) { const n = notes.get(o.id); n.cm = n.cm || []; if (!n.cm.some((c) => c.id === o.c.id)) { n.cm.push(o.c); paint(n); } }
-        ws.send(JSON.stringify(o));
-      });
-      roster(); syncDock(); if (thread) renderThread();
-      if (first) { fitAll(); hint('You are the ' + COLOR_NAMES[me.color] + ' ' + SHAPES[me.shape][0] + '. Double-tap a note to upvote it.', 6000); }
-      clearInterval(pingTimer); pingTimer = setInterval(() => { if (online) ws.send('ping'); }, 25000);
-      break;
-    }
-    case 'join': addUser(m.user); break;
-    case 'leave': removeUser(m.uid); break;
-    case 'cur': { const u = users.get(m.uid); if (u) { u.x = m.x; u.y = m.y; placeCursor(u); } break; }
-    case 'add': notes.set(m.note.id, m.note); paint(m.note); break;
-    case 'upd': {
-      const n = notes.get(m.id); if (!n) break;
-      const dragging = gesture && gesture.n === n && gesture.moved;
-      for (const k in m.p) { if (dragging && (k === 'x' || k === 'y')) continue; if (k === 'text' && editing === n.id) continue; n[k] = m.p[k]; }
-      paint(n); if (thread === n.id) renderThread(); break;
-    }
-    case 'del': drop(m.id); break;
-    case 'vote': { const n = notes.get(m.id); if (n) { n.votes = m.votes; paint(n); } break; }
-    case 'cmt': { const n = notes.get(m.id); if (n) { n.cm = n.cm || []; if (!n.cm.some((c) => c.id === m.c.id)) n.cm.push(m.c); paint(n); if (thread === n.id) renderThread(); } break; }
-    case 'cdel': { const n = notes.get(m.id); if (n) { n.cm = (n.cm || []).filter((c) => c.id !== m.cid); paint(n); if (thread === n.id) renderThread(); } break; }
-    case 'reset': [...notes.keys()].forEach(drop); hint('Your instructor cleared the board', 4000); break;
-    case 'gone': removed(); break;
-  }
-}
-
-/* ---------- pointer input: mouse, pen and touch ---------- */
-const pts = new Map();
-let gesture = null, pinch = null, lastTap = null, lastLive = 0;
-stage.addEventListener('pointerdown', (e) => {
-  if (!me || e.target.closest('textarea')) return;
-  if (e.pointerType === 'mouse' && e.button !== 0) return;
-  if (editing) endEdit();
-  try { stage.setPointerCapture(e.pointerId); } catch {}
-  pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (pts.size === 2) {
-    if (gesture && gesture.moved && gesture.n && gesture.type !== 'cbtn') finish(gesture);
-    gesture = null; const [a, b] = [...pts.values()];
-    pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
-    return;
-  }
-  if (pts.size > 2) return;
-  const noteEl = e.target.closest('.note'), n = noteEl && notes.get(noteEl.dataset.id), w = toWorld(e.clientX, e.clientY);
-  const base = { id: e.pointerId, sx: e.clientX, sy: e.clientY, moved: false, n: n || null };
-  if (placing) { gesture = null; addNote(w.x, w.y); e.preventDefault(); }
-  else if (n && e.target.closest('.cbtn')) gesture = Object.assign(base, { type: 'cbtn' });
-  else if (n && e.target.closest('.handle')) gesture = Object.assign(base, { type: 'resize', w0: n.w, h0: n.h });
-  else if (n) { select(n.id); gesture = Object.assign(base, { type: 'drag', ox: w.x - n.x, oy: w.y - n.y }); }
-  else { select(null); gesture = Object.assign(base, { type: 'pan', vx: view.x, vy: view.y }); }
-});
-stage.addEventListener('pointermove', (e) => {
-  if (!me) return;
-  if (e.pointerType === 'mouse' || pts.has(e.pointerId)) sendCursor(e.clientX, e.clientY);
-  if (!pts.has(e.pointerId)) return;
-  pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (pinch && pts.size >= 2) {
-    const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y) || 1, mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-    view.x += mx - pinch.mx; view.y += my - pinch.my; zoomAt(mx, my, d / pinch.d);
-    pinch.d = d; pinch.mx = mx; pinch.my = my; return;
-  }
-  const g = gesture; if (!g || g.id !== e.pointerId) return;
-  const dx = e.clientX - g.sx, dy = e.clientY - g.sy;
-  if (!g.moved && Math.hypot(dx, dy) < (e.pointerType === 'mouse' ? 4 : 9)) return;
-  g.moved = true;
-  if (g.type === 'cbtn') return;
-  if (g.type === 'pan') { view.x = g.vx + dx; view.y = g.vy + dy; return later(); }
-  const n = g.n; if (!notes.has(n.id)) return;
-  let p;
-  if (g.type === 'drag') { const w = toWorld(e.clientX, e.clientY); n.x = Math.round(w.x - g.ox); n.y = Math.round(w.y - g.oy); p = { x: n.x, y: n.y }; }
-  else { n.w = Math.round(clamp(g.w0 + dx / view.s, MIN, MAX)); n.h = Math.round(clamp(g.h0 + dy / view.s, MIN, MAX)); p = { w: n.w, h: n.h }; }
-  later(n);
-  const now = performance.now(); if (now - lastLive > 60) { lastLive = now; op({ t: 'upd', id: n.id, p, live: 1 }); }
-});
-function finish(g) {
-  const n = g.n; if (!n || !notes.has(n.id)) return;
-  op({ t: 'upd', id: n.id, p: g.type === 'drag' ? { x: n.x, y: n.y } : { w: n.w, h: n.h } });
-}
-function up(e) {
-  if (!pts.has(e.pointerId)) return;
-  pts.delete(e.pointerId);
-  if (pinch) { if (pts.size < 2) pinch = null; if (!pts.size) gesture = null; return; }
-  const g = gesture; if (!g || g.id !== e.pointerId) return;
-  gesture = null;
-  if (g.moved) { if (g.type === 'drag' || g.type === 'resize') finish(g); lastTap = null; return; }
-  if (e.type === 'pointercancel') return;
-  if (g.type === 'cbtn') { lastTap = null; openThread(g.n.id); }
-  else if (g.type === 'drag') {
-    const now = performance.now();
-    if (lastTap && lastTap.id === g.n.id && now - lastTap.t < 380) { lastTap = null; vote(g.n.id); }
-    else lastTap = { id: g.n.id, t: now };
-  } else lastTap = null;
-}
-stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
-stage.addEventListener('dblclick', (e) => e.preventDefault());
-stage.addEventListener('wheel', (e) => {
-  if (e.target.closest('textarea')) return;
-  e.preventDefault();
-  const wheelMouse = !e.ctrlKey && e.deltaX === 0 && Math.abs(e.deltaY) >= 50 && Number.isInteger(e.deltaY);
-  if (e.ctrlKey || e.metaKey || wheelMouse) zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)));
-  else { view.x -= e.deltaX; view.y -= e.deltaY; later(); }
-  if (me) sendCursor(e.clientX, e.clientY);
-}, { passive: false });
-['gesturestart', 'gesturechange'].forEach((t) => document.addEventListener(t, (e) => e.preventDefault()));
-addEventListener('keydown', (e) => {
-  if (editing || !me || e.target.closest('input, textarea')) return;
-  const n = notes.get(sel);
-  if ((e.key === 'Delete' || e.key === 'Backspace') && canEdit(n)) { e.preventDefault(); remove(); }
-  else if (e.key === 'Enter' && canEdit(n)) { e.preventDefault(); startEdit(n.id); }
-  else if (e.key === 'Escape') { setPlacing(false); if (thread) closeThread(); else select(null); }
-  else if (e.key === 'n' || e.key === 'N') setPlacing(!placing);
-});
-addEventListener('resize', applyView);
-
-/* ---------- dock ---------- */
-function remove() { const n = notes.get(sel); if (!canEdit(n)) return; const id = n.id; drop(id); op({ t: 'del', id }); }
-NOTE_COLORS.forEach((c, i) => {
-  const b = document.createElement('button'); b.type = 'button'; b.style.background = c; b.setAttribute('aria-label', 'Color ' + (i + 1));
-  b.addEventListener('click', () => setColor(i, true)); $('swatches').append(b);
-});
-$('add').addEventListener('click', () => setPlacing(!placing));
-$('edit').addEventListener('click', () => { if (sel) startEdit(sel); });
-$('del').addEventListener('click', remove);
-$('zin').addEventListener('click', () => zoomAt(innerWidth / 2, innerHeight / 2, 1.25));
-$('zout').addEventListener('click', () => zoomAt(innerWidth / 2, innerHeight / 2, 0.8));
-$('zfit').addEventListener('click', fitAll);
-$('whoBtn').addEventListener('click', () => { const o = $('roster').classList.toggle('open'); $('whoBtn').setAttribute('aria-expanded', o); });
-
-/* ---------- join ---------- */
-const nameIn = $('name'), saved = store.get('xrb:me');
-const trimName = (v) => Array.from(v.replace(/\s+/g, ' ')).slice(0, MAX_NAME).join('');
-function nameChanged() {
-  const v = trimName(nameIn.value); if (v !== nameIn.value) nameIn.value = v;
-  $('count').textContent = Array.from(v).length + ' / ' + MAX_NAME; $('go').disabled = !v.trim();
-}
-nameIn.addEventListener('input', nameChanged);
-if (saved && typeof saved.name === 'string') nameIn.value = trimName(saved.name);
-nameChanged();
-noteColor = clamp(store.get('xrb:color') | 0, 0, NOTE_COLORS.length - 1);
-let joining = false;
-$('joinForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const name = trimName(nameIn.value).trim(); if (!name || joining) return;
-  if ($('pwRow').classList.contains('show')) {
-    joining = true; $('go').disabled = true; $('joinErr').textContent = '';
-    try {
-      const r = await fetch(API + '/api/join', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ slug, password: $('pw').value }) });
-      const j = await r.json().catch(() => ({}));
-      if (r.status === 404) return removed();
-      if (!r.ok) { $('joinErr').textContent = j.error || 'Could not join. Try again.'; $('pw').select(); return; }
-      token = j.token; store.set('xrb:tok:' + info.folder.id, { t: j.token, e: j.exp });
-    } catch { $('joinErr').textContent = "Can't reach the board. Check your connection."; return; }
-    finally { joining = false; $('go').disabled = false; }
-  }
-  const rejoin = !!me;
-  if (!me) {
-    const returning = saved && /^[a-z0-9]{6,40}$/.test(saved.uid || '') && saved.room === slug;
-    me = { uid: returning ? saved.uid : rid(16), name, admin: false,
-      shape: returning ? saved.shape | 0 : Math.floor(Math.random() * SHAPES.length),
-      color: returning ? saved.color | 0 : Math.floor(Math.random() * CUR_COLORS.length), returning };
-  }
-  me.name = name;
-  nameIn.blur(); $('pw').blur(); $('pw').value = ''; $('join').classList.add('hide'); window.scrollTo(0, 0);
-  roster(); syncDock(); status('Connecting...'); retry = 0; connect(true, !rejoin && !me.returning);
-});
-view.x = innerWidth / 2; view.y = innerHeight / 2; applyView(); syncDock();
-(async () => {
-  if (!slug) return screen('NO BOARD', 'Open the link your instructor shared.');
-  const s = await lookup();
-  if (s === 'missing') return screen('BOARD NOT FOUND', 'Check the link with your instructor.');
-  if (s === 'offline') return screen("CAN'T CONNECT", 'Check your connection, then reload.', true);
-  showJoin(s === 'locked');
-})();
-})();
-</script>
+<script src="lowpoly.js?v=4"></script>
+<script src="board.js?v=4"></script>
 </body>
 </html>

@@ -53,6 +53,7 @@ code{font-family:"Courier New",monospace;background:rgba(242,245,238,.14);paddin
 .acts{display:flex;gap:6px;flex-wrap:wrap}
 .board{display:grid;grid-template-columns:1fr auto;gap:6px 12px;padding:12px 14px;border-bottom:1px dashed var(--line);align-items:center}
 .board .nm{font-size:18px;font-weight:700;overflow-wrap:anywhere}
+.board .nm .tag{font-weight:500;vertical-align:middle}
 .board .meta{font-size:13px;opacity:.7}
 .board .link{grid-column:1/-1;display:flex;gap:6px;align-items:center}
 .board .link input{flex:1;min-width:0;padding:6px 8px;font-family:"Courier New",monospace;font-size:13px;background:#000;border:2px solid var(--line);color:var(--ink);border-radius:0}
@@ -203,7 +204,8 @@ function folderCard(f) {
   if (!f.boards.length) card.append(el('div', 'empty', 'No boards in this folder yet.'));
   f.boards.forEach((b) => {
     const row = el('div', 'board'), left = el('div'), a = el('div', 'acts'), link = el('div', 'link'), input = el('input');
-    left.append(el('div', 'nm', b.name), el('div', 'meta', b.notes + ' note' + (b.notes === 1 ? '' : 's') + ' \u00b7 ' + b.people + ' here now'));
+    const nm = el('div', 'nm', b.name); if (b.archived) { nm.append(' '); nm.append(el('span', 'tag', 'ARCHIVED \u00b7 READ-ONLY')); }
+    left.append(nm, el('div', 'meta', b.notes + ' note' + (b.notes === 1 ? '' : 's') + ' \u00b7 ' + b.people + ' here now'));
     input.readOnly = true; input.value = linkFor(b.slug); input.setAttribute('aria-label', 'Link to ' + b.name);
     input.addEventListener('focus', () => input.select());
     link.append(input, btn('COPY LINK', 'solid', () => copy(input.value, input)));
@@ -211,8 +213,12 @@ function folderCard(f) {
       btn('OPEN', '', () => window.open(input.value, '_blank')),
       btn('RENAME', '', () => ask({ title: 'Rename board', note: 'The link stays the same.', fields: [{ key: 'name', label: 'Board name', value: b.name, max: 60, required: true }] },
         (v) => api('PATCH', '/api/admin/boards/' + b.slug, { name: v.name }))),
+      btn(b.archived ? 'UNARCHIVE' : 'ARCHIVE', '', () => ask(b.archived
+        ? { title: 'Reopen ' + b.name + '?', ok: 'UNARCHIVE', note: 'People with the link and class password will be able to change the board again.' }
+        : { title: 'Archive ' + b.name + '?', ok: 'ARCHIVE', note: 'The board becomes read-only for everyone, including you. The link still works for viewing, and you can unarchive it at any time.' },
+        () => api('POST', '/api/admin/boards/' + b.slug + '/archive', { on: !b.archived }))),
       btn('CLEAR', 'warn', () => ask({ title: 'Clear ' + b.name + '?', ok: 'CLEAR BOARD', danger: true,
-        note: 'This permanently removes all ' + b.notes + ' notes on this board, with their votes and comments. The board and its link stay. It cannot be undone.' },
+        note: 'This permanently removes everything placed on this board: ' + b.notes + ' notes and images with their votes and comments, plus all connectors and drawings. The board and its link stay. It cannot be undone.' },
         () => api('POST', '/api/admin/boards/' + b.slug + '/clear'))),
       btn('DELETE', 'warn', () => ask({ title: 'Delete ' + b.name + '?', ok: 'DELETE BOARD', danger: true,
         note: 'This permanently deletes the board, its notes, votes and comments, and its link stops working. It cannot be undone.' },

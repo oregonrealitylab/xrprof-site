@@ -1,0 +1,860 @@
+// xrprof boards: the board page. Talks to the backend at boards.xrprof.org.
+(() => {
+'use strict';
+const NOTE_COLORS = ['#ffe066','#ffb454','#ff8fa3','#d4a8ff','#8fd3ff','#7ee8c7','#b9f27c','#f2f5ee'];
+const CUR_COLORS = ['#ff5d5d','#ff9f1c','#ffd60a','#8ae234','#2ee6a8','#35c9ff','#7c93ff','#b983ff','#ff6ad5','#f2f5ee'];
+const SHAPES = [
+  ['turtle', ['...###...','#..###..#','.#######.','..#####..','..#####..','..#####..','.#######.','#..###..#','....#....']],
+  ['fish',   ['.........','..###...#','.#####.##','#.#######','#########','.#####.##','..###...#','.........','.........']],
+  ['crab',   ['#.#...#.#','##.....##','.#.###.#.','.#######.','#########','.#######.','#.#####.#','#.#...#.#','.........']],
+  ['boat',   ['....#....','....##...','....###..','....####.','....#....','#########','.#######.','..#####..','.........']],
+  ['anchor', ['...###...','...#.#...','...###...','.#######.','....#....','#...#...#','#...#...#','.#######.','..#####..']],
+  ['star',   ['....#....','....#....','...###...','#########','.#######.','..#####..','..#####..','.##...##.','.#.....#.']],
+  ['heart',  ['.##...##.','####.####','#########','#########','.#######.','..#####..','...###...','....#....','.........']],
+  ['gem',    ['....#....','...###...','..#####..','.#######.','#########','.#######.','..#####..','...###...','....#....']],
+  ['ghost',  ['..#####..','.#######.','##.###.##','##.###.##','#########','#########','#########','#.##.##.#','.........']],
+  ['bolt',   ['....###..','...###...','..###....','.######..','...###...','..###....','.###.....','.#.......','.........']],
+];
+const COLOR_NAMES = ['red','orange','yellow','green','mint','blue','indigo','purple','pink','white'];
+const MAX_NAME = 8, MAX_TEXT = 200, MIN = 90, MAX = 520, MIN_IMG = 60, MAX_IMG = 900, MAX_COMMENTS = 50;
+const NORMAL = [[0, -1], [1, 0], [0, 1], [-1, 0]]; // connector sides: top, right, bottom, left
+const SVG = 'http://www.w3.org/2000/svg';
+
+const $ = (id) => document.getElementById(id);
+const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const svg = (tag, cls) => { const e = document.createElementNS(SVG, tag); if (cls) e.setAttribute('class', cls); return e; };
+const stage = $('stage'), world = $('world'), cursors = $('cursors'), linkSvg = $('links'), inkSvg = $('ink');
+const slug = (new URLSearchParams(location.search).get('b') || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 48);
+const local = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+const API = local ? 'http://' + location.hostname + ':8787' : 'https://boards.xrprof.org';
+const WS_URL = API.replace(/^http/, 'ws') + '/room/' + slug;
+
+const rid = (n) => { const a = new Uint8Array(n); crypto.getRandomValues(a); return Array.from(a, (b) => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join(''); };
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
+
+const bitmap = (rows, ox) => { let r = ''; rows.forEach((row, y) => { for (let x = 0; x < row.length; x++) if (row[x] === '#') r += '<rect x="' + (x + ox) + '" y="' + (y + ox) + '" width="1" height="1"/>'; }); return r; };
+function icon(shape, color, px) {
+  const r = '<rect width="2" height="1"/><rect y="1" width="1" height="1"/>' + bitmap(SHAPES[shape][1], 2);
+  return '<svg viewBox="0 0 11 11" width="' + 11 * px + '" height="' + 11 * px + '" shape-rendering="crispEdges" aria-hidden="true" style="overflow:visible">' +
+    '<g fill="#000" stroke="#000" stroke-width=".7">' + r + '</g><g fill="' + CUR_COLORS[color] + '">' + r + '</g></svg>';
+}
+const glyph = (rows) => '<svg viewBox="0 0 7 7" shape-rendering="crispEdges" aria-hidden="true">' + bitmap(rows, 0) + '</svg>';
+const UP = glyph(['...#...', '..###..', '.#####.', '#######', '...#...', '...#...', '...#...']);
+const BUBBLE = glyph(['#######', '#######', '#######', '#######', '#######', '.##....', '.#.....']);
+const PENCIL = glyph(['.....##', '....###', '...###.', '..###..', '.###...', '##.....', '#......']);
+
+/* ---------- state ---------- */
+const view = { x: 0, y: 0, s: 1 };
+const notes = new Map(), els = new Map(), users = new Map(), links = new Map(), lels = new Map(), strokes = new Map(), sels = new Map();
+let me = null, sel = null, selLink = null, editing = null, placing = false, drawMode = false, noteColor = 0, ztop = 1, thread = null;
+let ws = null, online = false, retry = 0, queue = [], pingTimer = 0, dead = false;
+let info = null, token = '', skew = 0, pollsOpen = false, lastMouse = null;
+let st = { locked: false, archived: false, drawAll: false, timer: null, outline: [], polls: [] };
+const canWrite = () => !!me && !st.archived && (me.admin || !st.locked);
+const canDraw = () => canWrite() && (me.admin || st.drawAll);
+
+/* ---------- view ---------- */
+const toWorld = (sx, sy) => ({ x: (sx - view.x) / view.s, y: (sy - view.y) / view.s });
+function applyView() {
+  world.style.transform = 'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.s + ')';
+  const g = 28 * view.s;
+  stage.style.backgroundSize = g + 'px ' + g + 'px';
+  stage.style.backgroundPosition = view.x + 'px ' + view.y + 'px';
+  users.forEach(placeCursor);
+}
+let raf = 0, viewDirty = false; const dirty = new Set();
+function later(n) {
+  if (n) dirty.add(n); else viewDirty = true;
+  if (!raf) raf = requestAnimationFrame(() => { raf = 0; if (viewDirty) { viewDirty = false; applyView(); } dirty.forEach((d) => { if (notes.has(d.id)) place(d); }); dirty.clear(); });
+}
+function zoomAt(sx, sy, f) {
+  const s = clamp(view.s * f, 0.2, 3), k = s / view.s;
+  view.x = sx - (sx - view.x) * k; view.y = sy - (sy - view.y) * k; view.s = s; later();
+}
+function bounds() {
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  notes.forEach((n) => { x0 = Math.min(x0, n.x); y0 = Math.min(y0, n.y); x1 = Math.max(x1, n.x + n.w); y1 = Math.max(y1, n.y + hOf(n)); });
+  strokes.forEach((s) => { for (let i = 0; i < s.pts.length; i += 2) { x0 = Math.min(x0, s.pts[i]); x1 = Math.max(x1, s.pts[i]); y0 = Math.min(y0, s.pts[i + 1]); y1 = Math.max(y1, s.pts[i + 1]); } });
+  return x1 < x0 ? null : { x0, y0, x1, y1 };
+}
+function fitAll() {
+  const b = bounds();
+  if (!b) { view.s = 1; view.x = innerWidth / 2; view.y = innerHeight / 2; return applyView(); }
+  const pad = 70, s = clamp(Math.min((innerWidth - pad * 2) / Math.max(1, b.x1 - b.x0), (innerHeight - pad * 2 - 90) / Math.max(1, b.y1 - b.y0)), 0.2, 1.2);
+  view.s = s; view.x = innerWidth / 2 - (b.x0 + b.x1) / 2 * s; view.y = (innerHeight - 90) / 2 - (b.y0 + b.y1) / 2 * s; applyView();
+}
+
+/* ---------- notes, images and poll panels ---------- */
+const isMine = (n) => !!n && !!me && n.by.uid === me.uid;
+const canEdit = (n) => !!n && canWrite() && (me.admin || (n.by.uid === me.uid && n.k !== 'poll'));
+const canMove = (n) => !!n && canWrite() && (n.k !== 'poll' || me.admin);
+const hOf = (n) => { if (n.k !== 'poll') return n.h; const el = els.get(n.id); return (el && el.offsetHeight) || n.h; };
+function place(n) {
+  const el = els.get(n.id); if (!el) return;
+  el.style.transform = 'translate(' + n.x + 'px,' + n.y + 'px)'; el.style.width = n.w + 'px';
+  if (n.k !== 'poll') el.style.height = n.h + 'px';
+  links.forEach((l) => { if (l.a.n === n.id || l.b.n === n.id) paintLink(l); });
+}
+function paint(n) {
+  let el = els.get(n.id);
+  if (!el) {
+    el = mk('div', 'note'); el.dataset.id = n.id;
+    if (n.k === 'img') { el.classList.add('img'); const cv = document.createElement('canvas'); LowPoly.draw(cv, n.p, n.ar); el.append(cv); }
+    else if (n.k === 'poll') { el.classList.add('poll'); el.append(mk('div', 'pbody')); }
+    else { el.classList.add('tn'); el.append(mk('div', 'txt')); }
+    const vote = mk('div', 'badge vote'); vote.innerHTML = UP + '<span></span>';
+    const cbtn = mk('div', 'badge cbtn'); cbtn.innerHTML = BUBBLE + '<span></span>'; cbtn.setAttribute('role', 'button');
+    const ebtn = mk('div', 'badge ebtn'); ebtn.innerHTML = PENCIL; ebtn.setAttribute('role', 'button'); ebtn.setAttribute('aria-label', 'Edit note');
+    el.append(vote, cbtn, ebtn, mk('div', 'by'), mk('div', 'handle'));
+    for (let s = 0; s < 4; s++) { const p = mk('div', 'port p' + s); p.dataset.s = s; el.append(p); }
+    world.append(el); els.set(n.id, el); el.style.zIndex = ++ztop;
+  }
+  if (n.k === 'poll') {
+    const b = el.querySelector('.pbody'), total = n.total || 0; b.textContent = ''; b.append(mk('div', 'pq', n.q));
+    (n.opts || []).forEach((o, i) => {
+      const c = (n.counts && n.counts[i]) || 0, pct = total ? Math.round(c / total * 100) : 0, row = mk('div', 'po'), lab = mk('div', 'pl'), bar = mk('div', 'pb'), fill = mk('i');
+      lab.append(mk('span', '', o), mk('b', '', c + ' \u00b7 ' + pct + '%')); fill.style.width = pct + '%'; bar.append(fill); row.append(lab, bar); b.append(row);
+    });
+    b.append(mk('div', 'pf', total + ' vote' + (total === 1 ? '' : 's') + ' \u00b7 anonymous poll'));
+  } else if (!n.k) {
+    el.style.background = NOTE_COLORS[n.c] || NOTE_COLORS[0];
+    if (editing !== n.id) el.querySelector('.txt').textContent = n.text;
+  }
+  place(n);
+  el.classList.toggle('mine', canEdit(n)); el.classList.toggle('sel', sel === n.id);
+  el.querySelector('.by').textContent = (n.k === 'poll' ? 'poll by ' : 'by ') + (isMine(n) ? n.by.name + ' (you)' : n.by.name);
+  const v = el.querySelector('.vote'), count = (n.votes || []).length;
+  v.classList.toggle('on', count > 0); v.classList.toggle('mine', !!me && (n.votes || []).includes(me.uid));
+  v.lastChild.textContent = count;
+  const c = el.querySelector('.cbtn'), cc = (n.cm || []).length;
+  c.classList.toggle('has', cc > 0); c.lastChild.textContent = cc || '';
+  c.setAttribute('aria-label', cc ? cc + ' comments, open thread' : 'Add a comment');
+  el.setAttribute('aria-label', (n.k === 'img' ? 'Image' : n.k === 'poll' ? 'Poll results' : 'Note') + ' by ' + n.by.name + ', ' + count + ' upvotes, ' + cc + ' comments');
+}
+function drop(id) {
+  const el = els.get(id); if (el) el.remove(); els.delete(id); notes.delete(id);
+  links.forEach((l) => { if (l.a.n === id || l.b.n === id) dropLink(l.id); });
+  if (sel === id) select(null); if (editing === id) editing = null; if (thread === id) closeThread();
+}
+function select(id) {
+  if (id && selLink) selectLink(null);
+  if (sel === id) return;
+  const prev = sel; sel = id;
+  if (prev && notes.has(prev)) paint(notes.get(prev));
+  if (id && notes.has(id)) { const n = notes.get(id); els.get(id).style.zIndex = ++ztop; paint(n); if (!n.k && canEdit(n)) setColor(n.c, false); }
+  syncDock();
+}
+function syncDock() {
+  const w = canWrite(), n = notes.get(sel), l = links.get(selLink);
+  $('add').disabled = !w; $('imgBtn').disabled = !w;
+  $('drawBtn').classList.toggle('hide', !canDraw()); $('drawBtn').classList.toggle('on', drawMode);
+  $('undoBtn').classList.toggle('hide', !drawMode);
+  $('del').disabled = !((n && canEdit(n)) || (l && w && (me.admin || l.by.uid === me.uid)));
+  [...$('swatches').children].forEach((b, i) => b.classList.toggle('on', i === noteColor));
+}
+function setColor(i, apply) {
+  noteColor = i; store.set('xrb:color', i);
+  const n = notes.get(sel);
+  if (apply && n && !n.k && canEdit(n) && n.c !== i) { n.c = i; paint(n); if (thread === n.id) renderThread(); op({ t: 'upd', id: n.id, p: { c: i } }); }
+  syncDock();
+}
+function addNote(wx, wy) {
+  const n = { id: rid(12), x: Math.round(wx - 90), y: Math.round(wy - 90), w: 180, h: 180, c: noteColor, text: '', by: { uid: me.uid, name: me.name }, votes: [], cm: [] };
+  notes.set(n.id, n); paint(n); op({ t: 'add', note: n });
+  setPlacing(false); select(n.id); startEdit(n.id);
+}
+async function addImage(file, wx, wy) {
+  if (!canWrite()) return hint('The board is read-only right now', 3000);
+  if (!file || !/^image\//.test(file.type)) return hint('That file is not an image', 3000);
+  if (file.size > 40e6) return hint('That image is too large', 3000);
+  hint('Converting image...', 0);
+  try {
+    const r = await LowPoly.fromFile(file), ar = clamp(r.ar, 0.2, 5), w = 260, h = Math.round(w / ar);
+    if (!canWrite()) return hint('', 1);
+    const n = { id: rid(12), k: 'img', x: Math.round(wx - w / 2), y: Math.round(wy - h / 2), w, h, ar, p: r.p, by: { uid: me.uid, name: me.name }, votes: [], cm: [] };
+    notes.set(n.id, n); paint(n); op({ t: 'add', note: n }); select(n.id); hint('', 1);
+  } catch { hint("Couldn't read that image. Try a JPG or PNG.", 4000); }
+}
+function startEdit(id) {
+  const n = notes.get(id); if (!n || n.k || !canEdit(n) || editing) return;
+  editing = id;
+  const el = els.get(id), ta = document.createElement('textarea');
+  ta.maxLength = MAX_TEXT; ta.value = n.text; ta.setAttribute('aria-label', 'Note text'); ta.placeholder = 'Type here';
+  el.querySelector('.txt').style.visibility = 'hidden'; el.insertBefore(ta, el.firstChild);
+  ta.addEventListener('blur', endEdit);
+  ta.addEventListener('keydown', (e) => { if (e.key === 'Escape' || (e.key === 'Enter' && (e.metaKey || e.ctrlKey))) ta.blur(); e.stopPropagation(); });
+  ta.focus({ preventScroll: true });
+}
+function endEdit() {
+  const id = editing; if (!id) return; editing = null;
+  const el = els.get(id), n = notes.get(id); if (!el) return;
+  const ta = el.querySelector('textarea'); if (!ta) return;
+  const text = ta.value.slice(0, MAX_TEXT); ta.remove(); el.querySelector('.txt').style.visibility = '';
+  window.scrollTo(0, 0);
+  if (n && text !== n.text && canEdit(n)) { n.text = text; op({ t: 'upd', id, p: { text } }); }
+  if (n) { paint(n); if (thread === id) renderThread(); }
+}
+function vote(id) {
+  const n = notes.get(id); if (!n || n.k === 'poll' || !canWrite()) return;
+  const i = n.votes.indexOf(me.uid); if (i >= 0) n.votes.splice(i, 1); else n.votes.push(me.uid);
+  paint(n);
+  const v = els.get(id).querySelector('.vote'); v.classList.remove('pop'); void v.offsetWidth; v.classList.add('pop');
+  op({ t: 'vote', id });
+}
+function setPlacing(on) {
+  placing = on && canWrite(); if (placing) setDraw(false);
+  document.body.classList.toggle('placing', placing);
+  hint(placing ? 'Tap where you want your note' : '', placing ? 0 : 1);
+}
+let hintTimer = 0;
+function hint(text, ms) {
+  clearTimeout(hintTimer); const h = $('hint');
+  if (!text) return h.classList.remove('show');
+  h.textContent = text; h.classList.add('show');
+  if (ms) hintTimer = setTimeout(() => h.classList.remove('show'), ms);
+}
+
+/* ---------- connectors ---------- */
+function anchor(n, s) {
+  const h = hOf(n);
+  return s === 0 ? [n.x + n.w / 2, n.y] : s === 1 ? [n.x + n.w, n.y + h / 2] : s === 2 ? [n.x + n.w / 2, n.y + h] : [n.x, n.y + h / 2];
+}
+function curve(a, sa, b, sb) {
+  const d = Math.max(40, Math.hypot(b[0] - a[0], b[1] - a[1]) * 0.35), na = NORMAL[sa], nb = sb == null ? [0, 0] : NORMAL[sb];
+  return 'M' + a[0] + ' ' + a[1] + 'C' + (a[0] + na[0] * d) + ' ' + (a[1] + na[1] * d) + ',' + (b[0] + nb[0] * d) + ' ' + (b[1] + nb[1] * d) + ',' + b[0] + ' ' + b[1];
+}
+function linkEl(cls) { const g = svg('g', 'lk' + (cls ? ' ' + cls : '')); g.append(svg('path', 'hit'), svg('path', 'vis')); linkSvg.append(g); return g; }
+function paintLink(l) {
+  const A = notes.get(l.a.n), B = notes.get(l.b.n);
+  if (!A || !B) return;
+  let g = lels.get(l.id);
+  if (!g) { g = linkEl(); g.setAttribute('data-id', l.id); lels.set(l.id, g); }
+  const d = curve(anchor(A, l.a.s), l.a.s, anchor(B, l.b.s), l.b.s);
+  g.firstChild.setAttribute('d', d); g.lastChild.setAttribute('d', d);
+  g.setAttribute('class', 'lk' + (selLink === l.id ? ' sel' : ''));
+}
+function dropLink(id) { const g = lels.get(id); if (g) g.remove(); lels.delete(id); links.delete(id); if (selLink === id) selectLink(null); }
+function selectLink(id) {
+  const prev = selLink; selLink = id && links.has(id) ? id : null;
+  if (selLink) select(null);
+  if (prev && links.has(prev)) paintLink(links.get(prev));
+  if (selLink) paintLink(links.get(selLink));
+  syncDock();
+}
+
+/* ---------- freehand drawing ---------- */
+const pathOf = (pts) => { let d = 'M' + pts[0] + ' ' + pts[1]; for (let i = 2; i < pts.length; i += 2) d += 'L' + pts[i] + ' ' + pts[i + 1]; return pts.length === 2 ? d + 'l0.01 0' : d; };
+function paintStroke(s) {
+  let p = sels.get(s.id);
+  if (!p) { p = svg('path', 'sk'); inkSvg.append(p); sels.set(s.id, p); }
+  p.setAttribute('d', pathOf(s.pts)); p.setAttribute('stroke', NOTE_COLORS[s.c] || NOTE_COLORS[7]);
+}
+function dropStroke(id) { const p = sels.get(id); if (p) p.remove(); sels.delete(id); strokes.delete(id); }
+function setDraw(on) {
+  drawMode = on && canDraw(); if (drawMode) { setPlacing(false); select(null); selectLink(null); }
+  document.body.classList.toggle('drawing', drawMode); syncDock();
+  if (on && drawMode) hint('Draw with one finger or the mouse. Two fingers still move the board.', 4000);
+}
+function undoStroke() {
+  const mine = [...strokes.values()].filter((s) => s.by.uid === me.uid);
+  const last = mine[mine.length - 1]; if (!last || !canWrite()) return;
+  dropStroke(last.id); op({ t: 'sdel', id: last.id });
+}
+
+/* ---------- comments ---------- */
+function openThread(id) {
+  if (!notes.has(id)) return;
+  thread = id; $('thread').classList.add('open'); select(id); renderThread(true);
+  if (canWrite() && !matchMedia('(pointer:coarse)').matches) $('cIn').focus({ preventScroll: true });
+}
+function closeThread() { thread = null; $('thread').classList.remove('open'); $('cIn').blur(); }
+function renderThread(toEnd) {
+  const n = notes.get(thread); if (!n) return closeThread();
+  const list = $('tList'), cm = n.cm || [], atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+  $('tTitle').textContent = 'Comments' + (cm.length ? ' (' + cm.length + ')' : '');
+  $('tNote').textContent = n.k === 'img' ? '[ image ]' : n.k === 'poll' ? n.q : n.text || '...';
+  $('tNote').style.background = n.k ? NOTE_COLORS[7] : NOTE_COLORS[n.c] || NOTE_COLORS[0];
+  $('tBy').textContent = (n.k === 'img' ? 'Image by ' : n.k === 'poll' ? 'Poll by ' : 'Note by ') + n.by.name;
+  list.textContent = '';
+  if (!cm.length) list.append(mk('div', 'none', canWrite() ? 'No comments yet. Be the first.' : 'No comments.'));
+  cm.forEach((c) => {
+    const d = mk('div', 'c'), b = mk('b');
+    b.append(mk('span', '', c.by.name + (me && c.by.uid === me.uid ? ' (you)' : '')));
+    if (canWrite() && (me.admin || c.by.uid === me.uid)) {
+      const x = mk('button', '', 'delete'); x.type = 'button';
+      x.addEventListener('click', () => { n.cm = (n.cm || []).filter((k) => k.id !== c.id); paint(n); renderThread(); op({ t: 'cdel', id: n.id, cid: c.id }); });
+      b.append(x);
+    }
+    d.append(b, document.createTextNode(c.text)); list.append(d);
+  });
+  if (toEnd || atEnd) list.scrollTop = list.scrollHeight;
+}
+$('tClose').addEventListener('click', closeThread);
+$('tForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const n = notes.get(thread), text = $('cIn').value.trim().slice(0, MAX_TEXT);
+  if (!n || !text || !canWrite()) return;
+  n.cm = n.cm || [];
+  if (n.cm.length >= MAX_COMMENTS) return hint('This has reached ' + MAX_COMMENTS + ' comments', 3000);
+  const c = { id: rid(10), text, by: { uid: me.uid, name: me.name }, t: Date.now() };
+  n.cm.push(c); $('cIn').value = ''; paint(n); renderThread(true); op({ t: 'cmt', id: n.id, c });
+});
+
+/* ---------- cursors and people ---------- */
+function cursorEl(u) {
+  const el = mk('div', 'cur'); el.style.display = 'none';
+  el.innerHTML = icon(u.shape, u.color, 3);
+  const nm = mk('span', 'nm', u.name); nm.style.background = CUR_COLORS[u.color];
+  el.append(nm); cursors.append(el); return el;
+}
+function placeCursor(u) {
+  if (!u.el || u.x == null) return;
+  u.el.style.display = '';
+  u.el.style.transform = 'translate(' + (u.x * view.s + view.x) + 'px,' + (u.y * view.s + view.y) + 'px)';
+}
+function addUser(d) {
+  const old = users.get(d.uid); if (old && old.el) old.el.remove();
+  const u = { uid: d.uid, name: d.name, shape: d.shape, color: d.color, x: null, y: null };
+  u.el = cursorEl(u); users.set(u.uid, u); roster();
+}
+function removeUser(uid) { const u = users.get(uid); if (u && u.el) u.el.remove(); users.delete(uid); roster(); }
+function roster() {
+  const n = users.size + (me ? 1 : 0);
+  $('whoBtn').textContent = n + ' here';
+  const r = $('roster'); r.textContent = '';
+  const row = (u, you) => { const d = document.createElement('div'); d.innerHTML = icon(u.shape, u.color, 2); d.append(document.createTextNode(u.name + (you ? ' (you)' : ''))); r.append(d); };
+  if (me) row(me, true);
+  [...users.values()].sort((a, b) => a.name.localeCompare(b.name)).forEach((u) => row(u, false));
+}
+// Your own cursor is a real system cursor image (shape + name), so it never trails the pointer.
+function cursorImage(scale) {
+  const px = 3, lh = 18, ic = 11 * px, c = document.createElement('canvas'), g = c.getContext('2d');
+  const font = '700 13px "Pixelify Sans","Courier New",monospace';
+  g.font = font; const lw = Math.ceil(g.measureText(me.name).width) + 12;
+  const W = Math.min(128, Math.max(ic + 2, 15 + lw)), H = lh + ic + 3;
+  c.width = W * scale; c.height = H * scale; g.scale(scale, scale);
+  g.fillStyle = '#10130f'; g.fillRect(14, 0, lw, lh); g.fillStyle = CUR_COLORS[me.color]; g.fillRect(16, 2, lw - 4, lh - 4);
+  g.fillStyle = '#10130f'; g.font = font; g.textBaseline = 'middle'; g.fillText(me.name, 20, lh / 2 + 0.5);
+  const cells = [[0, 0], [1, 0], [0, 1]];
+  SHAPES[me.shape][1].forEach((row, y) => { for (let x = 0; x < row.length; x++) if (row[x] === '#') cells.push([x + 2, y + 2]); });
+  const ox = 1, oy = lh + 1;
+  g.fillStyle = '#000'; cells.forEach(([x, y]) => g.fillRect(ox + x * px - 1, oy + y * px - 1, px + 2, px + 2));
+  g.fillStyle = CUR_COLORS[me.color]; cells.forEach(([x, y]) => g.fillRect(ox + x * px, oy + y * px, px, px));
+  return { url: c.toDataURL('image/png'), hot: ' ' + ox + ' ' + oy + ', auto' };
+}
+function setMyCursor() {
+  if (!me) return;
+  try {
+    const a = cursorImage(1), b = cursorImage(2);
+    stage.style.cursor = 'url("' + a.url + '")' + a.hot;
+    stage.style.cursor = '-webkit-image-set(url("' + a.url + '") 1x, url("' + b.url + '") 2x)' + a.hot;
+    stage.style.cursor = 'image-set(url("' + a.url + '") 1x, url("' + b.url + '") 2x)' + a.hot;
+  } catch {}
+}
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(setMyCursor);
+let lastSent = 0, pendingCur = null, curTimer = 0;
+function sendCursor(sx, sy) {
+  const w = toWorld(sx, sy); pendingCur = { t: 'cur', x: Math.round(w.x), y: Math.round(w.y) };
+  const wait = 70 - (performance.now() - lastSent);
+  if (wait <= 0) flushCur(); else if (!curTimer) curTimer = setTimeout(flushCur, wait);
+}
+function flushCur() { curTimer = 0; if (pendingCur && online) { ws.send(JSON.stringify(pendingCur)); lastSent = performance.now(); } pendingCur = null; }
+
+/* ---------- session state: lock, timer, outline, polls ---------- */
+function applyState(s) {
+  const wasLive = new Set(st.polls.filter((p) => p.status === 'live').map((p) => p.id));
+  st = s; skew = (s.now || Date.now()) - Date.now();
+  const w = canWrite();
+  document.body.classList.toggle('ro', !w); document.body.classList.toggle('admin', !!(me && me.admin));
+  if (!w) { if (editing) endEdit(); setPlacing(false); }
+  if (drawMode && !canDraw()) setDraw(false);
+  const chip = $('lockChip'); chip.textContent = st.archived ? 'ARCHIVED \u00b7 READ-ONLY' : 'LOCKED'; chip.classList.toggle('hide', !(st.archived || st.locked));
+  $('toolsBtn').classList.toggle('hide', !(me && me.admin) || st.archived);
+  notes.forEach(paint); syncDock(); tick(); renderOutline();
+  if (st.polls.some((p) => p.status === 'live' && !wasLive.has(p.id))) pollsOpen = true;
+  renderPolls(); if (!$('tools').classList.contains('hide')) syncTools(false);
+  if (thread) renderThread();
+}
+const two = (n) => (n < 10 ? '0' : '') + n;
+function tick() {
+  const t = st.timer, el = $('timer');
+  const left = t ? Math.ceil((t.end - (Date.now() + skew)) / 1000) : null;
+  if (left == null || left < -90) return el.classList.remove('show', 'done');
+  const s = Math.max(0, left);
+  el.textContent = left <= 0 ? "TIME'S UP" : two(Math.floor(s / 60)) + ':' + two(s % 60);
+  el.classList.add('show'); el.classList.toggle('done', left <= 0);
+}
+setInterval(tick, 250);
+
+const savedOutline = store.get('xrb:outline');
+let outlineOpen = savedOutline == null ? innerWidth > 700 : !!savedOutline; // starts closed on phones
+function renderOutline() {
+  const items = st.outline || [], done = items.filter((i) => i.done).length, list = $('oList');
+  $('outBtn').classList.toggle('hide', !items.length); $('outBtn').textContent = 'OUTLINE ' + done + '/' + items.length;
+  $('outline').classList.toggle('open', outlineOpen && items.length > 0);
+  $('oTitle').textContent = 'Session outline';
+  list.textContent = '';
+  items.forEach((it) => {
+    const b = mk('button', 'oi' + (it.lvl ? ' sub' : '') + (it.done ? ' done' : '')); b.type = 'button';
+    b.append(mk('i', '', it.done ? 'x' : ''), mk('span', '', it.text)); b.setAttribute('aria-pressed', it.done ? 'true' : 'false');
+    b.addEventListener('click', () => { if (!(me && me.admin) || st.archived) return; it.done = !it.done; renderOutline(); op({ t: 'outline', items: st.outline }); });
+    list.append(b);
+  });
+}
+$('outBtn').addEventListener('click', () => { outlineOpen = !outlineOpen; store.set('xrb:outline', outlineOpen); renderOutline(); });
+$('oClose').addEventListener('click', () => { outlineOpen = false; store.set('xrb:outline', false); renderOutline(); });
+
+function publishPoll(id) { const c = toWorld(innerWidth / 2, innerHeight / 2); op({ t: 'poll', a: 'publish', id, x: Math.round(c.x - 160), y: Math.round(c.y - 110) }); }
+function renderPolls() {
+  const live = st.polls.filter((p) => p.status === 'live'), list = $('pList');
+  $('pollBtn').classList.toggle('hide', !live.length); $('pollBtn').textContent = live.length > 1 ? 'POLLS (' + live.length + ')' : 'POLL';
+  $('polls').classList.toggle('open', pollsOpen && live.length > 0);
+  list.textContent = '';
+  live.forEach((p) => {
+    const box = mk('div', 'pv'); box.append(mk('h4', '', p.q));
+    p.opts.forEach((o, i) => {
+      const b = mk('button', 'btn opt' + (p.mine === i ? ' on' : '')); b.type = 'button';
+      b.append(mk('span', '', o)); if (p.counts) b.append(mk('b', '', String(p.counts[i])));
+      b.addEventListener('click', () => { p.mine = p.mine === i ? null : i; renderPolls(); op({ t: 'poll', a: 'vote', id: p.id, i: p.mine }); });
+      box.append(b);
+    });
+    box.append(mk('small', '', p.n + ' answered \u00b7 anonymous' + (p.mine != null ? ' \u00b7 tap another answer to change yours' : '')));
+    if (me && me.admin) {
+      const row = mk('div', 'row'), pub = mk('button', 'btn solid', 'PUBLISH RESULTS'); pub.type = 'button';
+      pub.addEventListener('click', () => publishPoll(p.id)); row.append(pub); box.append(row);
+    }
+    list.append(box);
+  });
+}
+$('pollBtn').addEventListener('click', () => { pollsOpen = !pollsOpen; renderPolls(); });
+$('pClose').addEventListener('click', () => { pollsOpen = false; renderPolls(); });
+$('bOk').addEventListener('click', () => $('bcast').classList.add('hide'));
+
+/* ---------- instructor tools ---------- */
+function syncTools(fresh) {
+  $('tLock').checked = st.locked; $('tDraw').checked = st.drawAll;
+  if (fresh) $('tOutline').value = (st.outline || []).map((i) => (i.lvl ? '- ' : '') + i.text).join('\n');
+  const box = $('tPolls'); box.textContent = '';
+  st.polls.forEach((p) => {
+    const d = mk('div', 'pa'), row = mk('div', 'row');
+    d.append(mk('b', '', p.q), mk('span', '', (p.status === 'live' ? 'LIVE \u00b7 ' + p.n + ' answered \u00b7 ' : 'Not started \u00b7 ') + p.opts.map((o, i) => o + (p.counts && p.status === 'live' ? ' (' + p.counts[i] + ')' : '')).join(' / ')));
+    const act = (label, cls, fn) => { const b = mk('button', 'btn ' + cls, label); b.type = 'button'; b.addEventListener('click', fn); row.append(b); };
+    if (p.status === 'live') act('PUBLISH RESULTS', 'solid', () => publishPoll(p.id)); else act('GO LIVE', 'solid', () => op({ t: 'poll', a: 'live', id: p.id }));
+    act('DELETE', 'warn', () => op({ t: 'poll', a: 'del', id: p.id }));
+    d.append(row); box.append(d);
+  });
+}
+$('toolsBtn').addEventListener('click', () => { syncTools(true); $('tools').classList.remove('hide'); });
+$('xTools').addEventListener('click', () => $('tools').classList.add('hide'));
+$('tools').addEventListener('pointerdown', (e) => { if (e.target === $('tools')) $('tools').classList.add('hide'); });
+$('tLock').addEventListener('change', () => op({ t: 'set', k: 'locked', v: $('tLock').checked }));
+$('tDraw').addEventListener('change', () => op({ t: 'set', k: 'drawAll', v: $('tDraw').checked }));
+$('tStart').addEventListener('click', () => { const m = clamp(parseFloat($('tMin').value) || 0, 0, 360); if (m > 0) { op({ t: 'timer', secs: Math.round(m * 60) }); $('tools').classList.add('hide'); } });
+$('tStop').addEventListener('click', () => op({ t: 'timer', secs: 0 }));
+function sendBroadcast() { const text = $('tMsg').value.trim(); if (!text) return; op({ t: 'bcast', text }); $('tMsg').value = ''; }
+$('tSend').addEventListener('click', sendBroadcast);
+$('tMsg').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); sendBroadcast(); } });
+$('tOutSave').addEventListener('click', () => {
+  const old = st.outline || [];
+  const items = $('tOutline').value.split('\n').map((line) => {
+    const sub = /^(\s+|\s*[-*\u2022])/.test(line), text = line.replace(/^\s*[-*\u2022]?\s*/, '').trim().slice(0, 120);
+    const was = old.find((o) => o.text === text && !!o.lvl === sub);
+    return text ? { id: was ? was.id : rid(8), text, done: !!(was && was.done), lvl: sub ? 1 : 0 } : null;
+  }).filter(Boolean).slice(0, 60);
+  op({ t: 'outline', items }); outlineOpen = true; store.set('xrb:outline', true); hint('Outline saved', 2500);
+});
+$('tPollAdd').addEventListener('click', () => {
+  const q = $('tQ').value.trim(), opts = $('tOpts').value.split('\n').map((s) => s.trim()).filter(Boolean);
+  if (!q || opts.length < 2) return hint('A poll needs a question and at least two answers', 3500);
+  if (opts.length > 6) return hint('A poll can have at most six answers', 3500);
+  op({ t: 'poll', a: 'new', id: rid(10), q, opts }); $('tQ').value = ''; $('tOpts').value = '';
+});
+$('tClearInk').addEventListener('click', () => { if (strokes.size && confirm('Erase every drawing on this board for everyone? This cannot be undone.')) op({ t: 'sclear' }); });
+$('tExport').addEventListener('click', () => { $('tools').classList.add('hide'); exportImage(); });
+
+/* ---------- export the board as an image ---------- */
+function wrap(g, text, maxW) {
+  const out = [];
+  String(text).split('\n').forEach((para) => {
+    let line = '';
+    para.split(/(\s+)/).forEach((word) => {
+      if (g.measureText(line + word).width <= maxW) { line += word; return; }
+      if (line.trim()) out.push(line.trimEnd());
+      line = word.trimStart();
+      while (g.measureText(line).width > maxW && line.length > 1) { let i = line.length - 1; while (i > 1 && g.measureText(line.slice(0, i)).width > maxW) i--; out.push(line.slice(0, i)); line = line.slice(i); }
+    });
+    out.push(line.trimEnd());
+  });
+  return out;
+}
+async function exportImage() {
+  const b = bounds(); if (!b) return hint('There is nothing on the board to export yet', 3000);
+  if (document.fonts && document.fonts.ready) await document.fonts.ready;
+  const pad = 90, W = b.x1 - b.x0 + pad * 2, H = b.y1 - b.y0 + pad * 2 + 30, k = Math.min(2, 5000 / Math.max(W, H));
+  const cv = document.createElement('canvas'); cv.width = Math.round(W * k); cv.height = Math.round(H * k);
+  const g = cv.getContext('2d'), F = (px, bold) => (bold ? '700 ' : '500 ') + px + 'px "Pixelify Sans","Courier New",monospace';
+  g.fillStyle = '#0c0f0d'; g.fillRect(0, 0, cv.width, cv.height);
+  g.scale(k, k); g.translate(pad - b.x0, pad - b.y0); g.textBaseline = 'top'; g.lineJoin = 'round'; g.lineCap = 'round';
+  g.strokeStyle = '#f2f5ee'; g.lineWidth = 3;
+  links.forEach((l) => { const A = notes.get(l.a.n), B = notes.get(l.b.n); if (A && B) g.stroke(new Path2D(curve(anchor(A, l.a.s), l.a.s, anchor(B, l.b.s), l.b.s))); });
+  [...notes.values()].sort((p, q) => (+els.get(p.id).style.zIndex || 0) - (+els.get(q.id).style.zIndex || 0)).forEach((n) => {
+    const h = hOf(n);
+    g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(n.x + 5, n.y + 5, n.w, h);
+    if (n.k === 'img') { g.drawImage(els.get(n.id).querySelector('canvas'), n.x, n.y, n.w, h); g.strokeStyle = '#f2f5ee'; g.lineWidth = 2; g.strokeRect(n.x, n.y, n.w, h); }
+    else if (n.k === 'poll') {
+      g.fillStyle = '#020303'; g.fillRect(n.x, n.y, n.w, h); g.strokeStyle = '#f2f5ee'; g.lineWidth = 2; g.strokeRect(n.x, n.y, n.w, h);
+      let y = n.y + 14; const total = n.total || 0, iw = n.w - 28;
+      g.fillStyle = '#f2f5ee'; g.font = F(17, true); wrap(g, n.q, iw).forEach((ln) => { g.fillText(ln, n.x + 14, y); y += 21; }); y += 8;
+      n.opts.forEach((o, i) => { const c = (n.counts && n.counts[i]) || 0, pct = total ? c / total : 0;
+        g.font = F(14); const label = c + ' \u00b7 ' + Math.round(pct * 100) + '%', lw = g.measureText(label).width;
+        wrap(g, o, iw - lw - 12).forEach((ln, j) => { g.fillText(ln, n.x + 14, y); if (!j) g.fillText(label, n.x + n.w - 14 - lw, y); y += 18; });
+        g.strokeRect(n.x + 14, y + 1, iw, 12); g.fillRect(n.x + 14, y + 1, iw * pct, 12); y += 24; });
+      g.font = F(12); g.globalAlpha = 0.7; g.fillText(total + ' vote' + (total === 1 ? '' : 's') + ' \u00b7 anonymous poll', n.x + 14, y + 2); g.globalAlpha = 1;
+    } else {
+      g.fillStyle = NOTE_COLORS[n.c] || NOTE_COLORS[0]; g.fillRect(n.x, n.y, n.w, h); g.strokeStyle = '#10130f'; g.lineWidth = 2; g.strokeRect(n.x, n.y, n.w, h);
+      g.save(); g.beginPath(); g.rect(n.x, n.y, n.w, h); g.clip(); g.fillStyle = '#10130f'; g.font = F(17);
+      wrap(g, n.text, n.w - 24).forEach((ln, i) => g.fillText(ln, n.x + 12, n.y + 12 + i * 20.7)); g.restore();
+    }
+    g.font = F(12); g.fillStyle = '#f2f5ee'; g.globalAlpha = 0.75;
+    const tags = ['by ' + n.by.name]; if ((n.votes || []).length) tags.push('\u25B2 ' + n.votes.length); if ((n.cm || []).length) tags.push(n.cm.length + ' comment' + (n.cm.length === 1 ? '' : 's'));
+    g.fillText(tags.join('  \u00b7  '), n.x + 2, n.y + h + 9); g.globalAlpha = 1;
+  });
+  g.lineWidth = 4; strokes.forEach((s) => { g.strokeStyle = NOTE_COLORS[s.c] || NOTE_COLORS[7]; g.stroke(new Path2D(pathOf(s.pts))); });
+  g.setTransform(1, 0, 0, 1, 0, 0); g.font = F(Math.round(14 * k), true); g.fillStyle = '#f2f5ee'; g.globalAlpha = 0.8; g.textBaseline = 'bottom';
+  g.fillText((info ? info.folder.name + ' / ' + info.name : 'Board') + '  \u00b7  ' + new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }), 16 * k, cv.height - 12 * k);
+  cv.toBlob((blob) => {
+    if (!blob) return hint('Could not create the image', 3000);
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = (slug || 'board') + '.png';
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); hint('Board image downloaded', 3000);
+  }, 'image/png');
+}
+window.__board = { exportImage, state: () => st, notes: () => [...notes.values()] }; // handy for testing
+
+/* ---------- access ---------- */
+const fresh = (k) => { const a = store.get(k); return a && a.e > Date.now() && typeof a.t === 'string' ? a.t : ''; };
+async function ask(t) {
+  const r = await fetch(API + '/api/board/' + slug, { headers: t ? { Authorization: 'Bearer ' + t } : {} });
+  if (r.status === 404) return 'missing';
+  if (!r.ok) throw new Error('lookup');
+  info = await r.json(); return info.authorized ? 'ok' : 'locked';
+}
+// Is this board there, and may we open it? Tries the instructor sign-in first, then this folder's saved access.
+async function lookup() {
+  try {
+    const a = fresh('xrb:admin');
+    let s = await ask(a); if (s === 'missing') return s;
+    if (s === 'ok') { token = a; return s; }
+    const f = fresh('xrb:tok:' + info.folder.id);
+    if (f) { s = await ask(f); if (s === 'ok') { token = f; return s; } }
+    token = ''; return s;
+  } catch { return 'offline'; }
+}
+function screen(title, text, reload) {
+  $('msgTitle').textContent = title; $('msgText').textContent = text; $('msgBtn').style.display = reload ? '' : 'none';
+  $('msg').classList.remove('hide'); $('join').classList.add('hide');
+}
+$('msgBtn').addEventListener('click', () => location.reload());
+function showJoin(needPw, note) {
+  $('msg').classList.add('hide'); $('join').classList.remove('hide');
+  $('joinTitle').textContent = info.name; $('joinSub').textContent = info.folder.name + (info.archived ? ' \u00b7 archived, read-only' : '');
+  $('room').textContent = '/ ' + info.name; document.title = info.name + ' | xrprof boards';
+  $('pwRow').classList.toggle('show', needPw); $('pw').required = needPw; $('pw').value = '';
+  $('joinErr').textContent = note || '';
+  setTimeout(() => (me && needPw ? $('pw') : nameIn).focus(), 50);
+}
+
+/* ---------- connection ---------- */
+function status(text) { const s = $('status'); s.textContent = text || ''; s.classList.toggle('hide', !text); }
+function op(m) { if (online) ws.send(JSON.stringify(m)); else if (!m.live) { queue.push(m); if (queue.length > 300) queue.shift(); } }
+async function connect(first, assign) {
+  if (dead) return;
+  if (!first) {
+    const s = await lookup();
+    if (s === 'missing') return removed();
+    if (s === 'locked') return showJoin(true, 'The class password changed. Enter the new one.');
+    if (s === 'offline') return again();
+  }
+  let sock;
+  try { sock = new WebSocket(WS_URL, ['xrb', token || 'none']); } catch { return again(); }
+  ws = sock;
+  sock.onopen = () => sock.send(JSON.stringify({ t: 'hello', uid: me.uid, name: me.name, shape: me.shape, color: me.color, fresh: !!assign }));
+  sock.onmessage = (e) => { if (e.data === 'pong') return; let m; try { m = JSON.parse(e.data); } catch { return; } handle(m, first); };
+  sock.onclose = (e) => { if (ws !== sock) return; online = false; clearInterval(pingTimer); if (e.code === 4004) removed(); else again(); };
+  sock.onerror = () => {};
+}
+function again() {
+  if (dead) return;
+  status(retry ? 'Reconnecting... your work is kept' : 'Connecting...');
+  setTimeout(() => connect(false, false), Math.min(5000, 400 * Math.pow(1.7, retry++)));
+}
+function removed() { dead = true; online = false; status(''); screen('BOARD REMOVED', 'Your instructor removed this board.'); }
+function handle(m, first) {
+  switch (m.t) {
+    case 'init': {
+      online = true; retry = 0; status('');
+      me.shape = m.you.shape; me.color = m.you.color; me.name = m.you.name; me.admin = !!m.you.admin;
+      store.set('xrb:me', { uid: me.uid, name: me.name, shape: me.shape, color: me.color, room: slug });
+      setMyCursor();
+      [...users.keys()].forEach(removeUser); m.users.forEach(addUser);
+      const keepEditing = editing;
+      [...notes.keys()].forEach((id) => { if (!m.notes.some((n) => n.id === id) && id !== keepEditing) drop(id); });
+      [...links.keys()].forEach(dropLink); [...strokes.keys()].forEach(dropStroke);
+      st = m.st; // so permissions are right while painting
+      m.notes.forEach((n) => { if (n.id === keepEditing) n.text = notes.get(n.id) ? notes.get(n.id).text : n.text; notes.set(n.id, n); paint(n); });
+      (m.links || []).forEach((l) => { links.set(l.id, l); paintLink(l); });
+      (m.strokes || []).forEach((s) => { strokes.set(s.id, s); paintStroke(s); });
+      // Anything done while offline is replayed on top of what the board has now.
+      const q = queue; queue = [];
+      q.forEach((o) => {
+        if (o.t === 'add' && !notes.has(o.note.id)) { notes.set(o.note.id, o.note); paint(o.note); }
+        if (o.t === 'cmt' && notes.has(o.id)) { const n = notes.get(o.id); n.cm = n.cm || []; if (!n.cm.some((c) => c.id === o.c.id)) { n.cm.push(o.c); paint(n); } }
+        if (o.t === 'link' && !links.has(o.l.id)) { links.set(o.l.id, o.l); paintLink(o.l); }
+        if (o.t === 'stroke' && !strokes.has(o.s.id)) { strokes.set(o.s.id, o.s); paintStroke(o.s); }
+        ws.send(JSON.stringify(o));
+      });
+      if (first && m.st.polls.some((p) => p.status === 'live')) pollsOpen = true;
+      applyState(m.st); roster();
+      if (first) { fitAll(); hint(st.archived ? 'This board is archived. You can look, but not change it.' : 'You are the ' + COLOR_NAMES[me.color] + ' ' + SHAPES[me.shape][0] + '. Double-tap a note to upvote it.', 6000); }
+      clearInterval(pingTimer); pingTimer = setInterval(() => { if (online) ws.send('ping'); }, 25000);
+      break;
+    }
+    case 'st': applyState(m.st); break;
+    case 'join': addUser(m.user); break;
+    case 'leave': removeUser(m.uid); break;
+    case 'cur': { const u = users.get(m.uid); if (u) { u.x = m.x; u.y = m.y; placeCursor(u); } break; }
+    case 'add': notes.set(m.note.id, m.note); paint(m.note); if (m.fresh && m.note.k === 'poll') { paint(m.note); hint('Poll results are now on the board', 5000); } break;
+    case 'upd': {
+      const n = notes.get(m.id); if (!n) break;
+      const dragging = gesture && gesture.n === n && gesture.moved;
+      for (const k in m.p) { if (dragging && (k === 'x' || k === 'y')) continue; if (k === 'text' && editing === n.id) continue; n[k] = m.p[k]; }
+      paint(n); if (thread === n.id) renderThread(); break;
+    }
+    case 'del': drop(m.id); break;
+    case 'vote': { const n = notes.get(m.id); if (n) { n.votes = m.votes; paint(n); } break; }
+    case 'cmt': { const n = notes.get(m.id); if (n) { n.cm = n.cm || []; if (!n.cm.some((c) => c.id === m.c.id)) n.cm.push(m.c); paint(n); if (thread === n.id) renderThread(); } break; }
+    case 'cdel': { const n = notes.get(m.id); if (n) { n.cm = (n.cm || []).filter((c) => c.id !== m.cid); paint(n); if (thread === n.id) renderThread(); } break; }
+    case 'link': links.set(m.l.id, m.l); paintLink(m.l); break;
+    case 'ldel': dropLink(m.id); break;
+    case 'stroke': strokes.set(m.s.id, m.s); paintStroke(m.s); break;
+    case 'sdel': dropStroke(m.id); break;
+    case 'sclear': [...strokes.keys()].forEach(dropStroke); break;
+    case 'bcast':
+      if (me.admin) { hint('Sent to everyone: ' + m.text, 5000); break; }
+      $('bFrom').textContent = 'FROM YOUR INSTRUCTOR'; $('bText').textContent = m.text; $('bcast').classList.remove('hide'); break;
+    case 'reset': [...notes.keys()].forEach(drop); [...links.keys()].forEach(dropLink); [...strokes.keys()].forEach(dropStroke); hint('Your instructor cleared the board', 4000); break;
+    case 'gone': removed(); break;
+  }
+}
+
+/* ---------- pointer input: mouse, pen and touch ---------- */
+const pts = new Map();
+let gesture = null, pinch = null, lastTap = null, lastLive = 0;
+function cancelTemp(g) { if (g && g.el) g.el.remove(); document.body.classList.remove('linking'); }
+stage.addEventListener('pointerdown', (e) => {
+  if (!me || e.target.closest('textarea')) return;
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  if (editing) endEdit();
+  try { stage.setPointerCapture(e.pointerId); } catch {}
+  pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pts.size === 2) {
+    if (gesture && gesture.moved && (gesture.type === 'drag' || gesture.type === 'resize')) finish(gesture);
+    cancelTemp(gesture); gesture = null; const [a, b] = [...pts.values()];
+    pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+    return;
+  }
+  if (pts.size > 2) return;
+  const t = e.target, noteEl = t.closest('.note'), n = noteEl && notes.get(noteEl.dataset.id), w = toWorld(e.clientX, e.clientY), lk = t.closest('.lk');
+  const base = { id: e.pointerId, sx: e.clientX, sy: e.clientY, moved: false, n: n || null };
+  if (drawMode && canDraw()) {
+    const el = svg('path', 'sk'); el.setAttribute('stroke', NOTE_COLORS[noteColor]); inkSvg.append(el);
+    gesture = Object.assign(base, { type: 'draw', n: null, pts: [Math.round(w.x), Math.round(w.y)], el }); el.setAttribute('d', pathOf(gesture.pts));
+  }
+  else if (placing) { gesture = null; addNote(w.x, w.y); e.preventDefault(); }
+  else if (lk && lk.getAttribute('data-id')) { gesture = null; selectLink(lk.getAttribute('data-id')); }
+  else if (n && t.closest('.cbtn')) gesture = Object.assign(base, { type: 'cbtn' });
+  else if (n && t.closest('.ebtn')) gesture = Object.assign(base, { type: 'ebtn' });
+  else if (n && t.closest('.port') && canWrite()) {
+    document.body.classList.add('linking');
+    gesture = Object.assign(base, { type: 'link', from: { n: n.id, s: +t.closest('.port').dataset.s }, el: linkEl('temp') });
+  }
+  else if (n && t.closest('.handle') && canEdit(n)) gesture = Object.assign(base, { type: 'resize', w0: n.w, h0: n.h });
+  else if (n) { select(n.id); gesture = canMove(n) ? Object.assign(base, { type: 'drag', ox: w.x - n.x, oy: w.y - n.y }) : Object.assign(base, { type: 'pan', vx: view.x, vy: view.y }); }
+  else { select(null); selectLink(null); gesture = Object.assign(base, { type: 'pan', vx: view.x, vy: view.y }); }
+});
+stage.addEventListener('pointermove', (e) => {
+  if (!me) return;
+  if (e.pointerType === 'mouse') lastMouse = { x: e.clientX, y: e.clientY };
+  if (e.pointerType === 'mouse' || pts.has(e.pointerId)) sendCursor(e.clientX, e.clientY);
+  if (!pts.has(e.pointerId)) return;
+  pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pinch && pts.size >= 2) {
+    const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y) || 1, mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    view.x += mx - pinch.mx; view.y += my - pinch.my; zoomAt(mx, my, d / pinch.d);
+    pinch.d = d; pinch.mx = mx; pinch.my = my; return;
+  }
+  const g = gesture; if (!g || g.id !== e.pointerId) return;
+  const dx = e.clientX - g.sx, dy = e.clientY - g.sy, w = toWorld(e.clientX, e.clientY);
+  if (g.type === 'draw') {
+    const p = g.pts, lx = p[p.length - 2], ly = p[p.length - 1];
+    if (p.length < 800 && Math.hypot(w.x - lx, w.y - ly) >= 3 / view.s) { p.push(Math.round(w.x), Math.round(w.y)); g.el.setAttribute('d', pathOf(p)); }
+    return;
+  }
+  if (!g.moved && Math.hypot(dx, dy) < (e.pointerType === 'mouse' ? 4 : 9)) return;
+  g.moved = true;
+  if (g.type === 'cbtn' || g.type === 'ebtn') return;
+  if (g.type === 'pan') { view.x = g.vx + dx; view.y = g.vy + dy; return later(); }
+  if (g.type === 'link') {
+    const A = notes.get(g.from.n); if (!A) return;
+    const d = curve(anchor(A, g.from.s), g.from.s, [w.x, w.y], null); g.el.firstChild.setAttribute('d', d); g.el.lastChild.setAttribute('d', d); return;
+  }
+  const n = g.n; if (!notes.has(n.id)) return;
+  let p;
+  if (g.type === 'drag') { n.x = Math.round(w.x - g.ox); n.y = Math.round(w.y - g.oy); p = { x: n.x, y: n.y }; }
+  else if (n.k === 'img') { n.w = Math.round(clamp(g.w0 + dx / view.s, MIN_IMG, MAX_IMG)); n.h = Math.round(n.w / n.ar); p = { w: n.w }; }
+  else { n.w = Math.round(clamp(g.w0 + dx / view.s, MIN, MAX)); n.h = Math.round(clamp(g.h0 + dy / view.s, MIN, MAX)); p = { w: n.w, h: n.h }; }
+  later(n);
+  const now = performance.now(); if (now - lastLive > 60) { lastLive = now; op({ t: 'upd', id: n.id, p, live: 1 }); }
+});
+function finish(g) {
+  const n = g.n; if (!n || !notes.has(n.id)) return;
+  op({ t: 'upd', id: n.id, p: g.type === 'drag' ? { x: n.x, y: n.y } : n.k === 'img' ? { w: n.w } : { w: n.w, h: n.h } });
+}
+function finishLink(g, e) {
+  const hit = document.elementFromPoint(e.clientX, e.clientY), tEl = hit && hit.closest ? hit.closest('.note') : null;
+  cancelTemp(g);
+  const B = tEl && notes.get(tEl.dataset.id); if (!B || B.id === g.from.n || !canWrite()) return;
+  const port = hit.closest('.port'), w = toWorld(e.clientX, e.clientY);
+  let s = port ? +port.dataset.s : 0;
+  if (!port) { let best = 1e18; for (let i = 0; i < 4; i++) { const a = anchor(B, i), d = (a[0] - w.x) * (a[0] - w.x) + (a[1] - w.y) * (a[1] - w.y); if (d < best) { best = d; s = i; } } }
+  if ([...links.values()].some((l) => (l.a.n === g.from.n && l.b.n === B.id) || (l.a.n === B.id && l.b.n === g.from.n))) return hint('Those two are already connected', 2500);
+  const l = { id: rid(12), a: g.from, b: { n: B.id, s }, by: { uid: me.uid, name: me.name } };
+  links.set(l.id, l); paintLink(l); op({ t: 'link', l });
+}
+function up(e) {
+  if (!pts.has(e.pointerId)) return;
+  pts.delete(e.pointerId);
+  if (pinch) { if (pts.size < 2) pinch = null; if (!pts.size) gesture = null; return; }
+  const g = gesture; if (!g || g.id !== e.pointerId) return;
+  gesture = null;
+  if (g.type === 'draw') {
+    g.el.remove();
+    if (e.type === 'pointercancel' || !canDraw()) return;
+    const s = { id: rid(12), pts: g.pts, c: noteColor, by: { uid: me.uid, name: me.name } };
+    strokes.set(s.id, s); paintStroke(s); op({ t: 'stroke', s }); return;
+  }
+  if (g.type === 'link') { if (e.type === 'pointercancel') cancelTemp(g); else finishLink(g, e); lastTap = null; return; }
+  if (g.moved) { if (g.type === 'drag' || g.type === 'resize') finish(g); lastTap = null; return; }
+  if (e.type === 'pointercancel') return;
+  if (g.type === 'cbtn') { lastTap = null; openThread(g.n.id); }
+  else if (g.type === 'ebtn') { lastTap = null; select(g.n.id); startEdit(g.n.id); }
+  else if (g.n && (g.type === 'drag' || g.type === 'pan')) {
+    const now = performance.now();
+    if (lastTap && lastTap.id === g.n.id && now - lastTap.t < 380) { lastTap = null; vote(g.n.id); }
+    else lastTap = { id: g.n.id, t: now };
+  } else lastTap = null;
+}
+stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
+stage.addEventListener('dblclick', (e) => e.preventDefault());
+stage.addEventListener('wheel', (e) => {
+  if (e.target.closest('textarea')) return;
+  e.preventDefault();
+  const wheelMouse = !e.ctrlKey && e.deltaX === 0 && Math.abs(e.deltaY) >= 50 && Number.isInteger(e.deltaY);
+  if (e.ctrlKey || e.metaKey || wheelMouse) zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)));
+  else { view.x -= e.deltaX; view.y -= e.deltaY; later(); }
+  if (me) sendCursor(e.clientX, e.clientY);
+}, { passive: false });
+['gesturestart', 'gesturechange'].forEach((t) => document.addEventListener(t, (e) => e.preventDefault()));
+addEventListener('keydown', (e) => {
+  if (editing || !me || e.target.closest('input, textarea')) return;
+  const n = notes.get(sel);
+  if (e.key === 'Delete' || e.key === 'Backspace') { if (!$('del').disabled) { e.preventDefault(); remove(); } }
+  else if (e.key === 'Enter' && n && !n.k && canEdit(n)) { e.preventDefault(); startEdit(n.id); }
+  else if (e.key === 'Escape') { setPlacing(false); setDraw(false); if (thread) closeThread(); else { select(null); selectLink(null); } }
+  else if ((e.key === 'n' || e.key === 'N') && !e.metaKey && !e.ctrlKey) setPlacing(!placing);
+});
+addEventListener('resize', applyView);
+
+/* ---------- images: paste, drop, pick ---------- */
+const isImage = (f) => f && /^image\//.test(f.type);
+const dropSpot = () => { const p = lastMouse || { x: innerWidth / 2, y: innerHeight / 2 - 40 }; const w = toWorld(p.x, p.y); return { x: w.x + (Math.random() - 0.5) * 30, y: w.y + (Math.random() - 0.5) * 30 }; };
+document.addEventListener('paste', (e) => {
+  if (!me) return;
+  const f = [...((e.clipboardData && e.clipboardData.files) || [])].find(isImage); if (!f) return;
+  e.preventDefault(); const p = dropSpot(); addImage(f, p.x, p.y);
+});
+addEventListener('dragover', (e) => e.preventDefault());
+addEventListener('drop', (e) => {
+  e.preventDefault(); if (!me) return;
+  const f = [...((e.dataTransfer && e.dataTransfer.files) || [])].find(isImage);
+  if (!f) return hint('Drop an image file from your computer', 3500);
+  const w = toWorld(e.clientX, e.clientY); addImage(f, w.x, w.y);
+});
+$('imgBtn').addEventListener('click', () => $('file').click());
+$('file').addEventListener('change', () => { const f = $('file').files[0]; $('file').value = ''; if (f) { const w = toWorld(innerWidth / 2, innerHeight / 2 - 40); addImage(f, w.x + (Math.random() - 0.5) * 60, w.y + (Math.random() - 0.5) * 60); } });
+
+/* ---------- dock ---------- */
+function remove() {
+  const n = notes.get(sel), l = links.get(selLink);
+  if (n && canEdit(n)) { const id = n.id; drop(id); op({ t: 'del', id }); }
+  else if (l && canWrite() && (me.admin || l.by.uid === me.uid)) { const id = l.id; dropLink(id); op({ t: 'ldel', id }); }
+}
+NOTE_COLORS.forEach((c, i) => {
+  const b = document.createElement('button'); b.type = 'button'; b.style.background = c; b.setAttribute('aria-label', 'Color ' + (i + 1));
+  b.addEventListener('click', () => setColor(i, true)); $('swatches').append(b);
+});
+$('add').addEventListener('click', () => setPlacing(!placing));
+$('drawBtn').addEventListener('click', () => setDraw(!drawMode));
+$('undoBtn').addEventListener('click', undoStroke);
+$('del').addEventListener('click', remove);
+$('zin').addEventListener('click', () => zoomAt(innerWidth / 2, innerHeight / 2, 1.25));
+$('zout').addEventListener('click', () => zoomAt(innerWidth / 2, innerHeight / 2, 0.8));
+$('zfit').addEventListener('click', fitAll);
+$('whoBtn').addEventListener('click', () => { const o = $('roster').classList.toggle('open'); $('whoBtn').setAttribute('aria-expanded', o); });
+
+/* ---------- join ---------- */
+const nameIn = $('name'), saved = store.get('xrb:me');
+const trimName = (v) => Array.from(v.replace(/\s+/g, ' ')).slice(0, MAX_NAME).join('');
+function nameChanged() {
+  const v = trimName(nameIn.value); if (v !== nameIn.value) nameIn.value = v;
+  $('count').textContent = Array.from(v).length + ' / ' + MAX_NAME; $('go').disabled = !v.trim();
+}
+nameIn.addEventListener('input', nameChanged);
+if (saved && typeof saved.name === 'string') nameIn.value = trimName(saved.name);
+nameChanged();
+noteColor = clamp(store.get('xrb:color') | 0, 0, NOTE_COLORS.length - 1);
+let joining = false;
+$('joinForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const name = trimName(nameIn.value).trim(); if (!name || joining) return;
+  if ($('pwRow').classList.contains('show')) {
+    joining = true; $('go').disabled = true; $('joinErr').textContent = '';
+    try {
+      const r = await fetch(API + '/api/join', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ slug, password: $('pw').value }) });
+      const j = await r.json().catch(() => ({}));
+      if (r.status === 404) return removed();
+      if (!r.ok) { $('joinErr').textContent = j.error || 'Could not join. Try again.'; $('pw').select(); return; }
+      token = j.token; store.set('xrb:tok:' + info.folder.id, { t: j.token, e: j.exp });
+    } catch { $('joinErr').textContent = "Can't reach the board. Check your connection."; return; }
+    finally { joining = false; $('go').disabled = false; }
+  }
+  const rejoin = !!me;
+  if (!me) {
+    const returning = saved && /^[a-z0-9]{6,40}$/.test(saved.uid || '') && saved.room === slug;
+    me = { uid: returning ? saved.uid : rid(16), name, admin: false,
+      shape: returning ? saved.shape | 0 : Math.floor(Math.random() * SHAPES.length),
+      color: returning ? saved.color | 0 : Math.floor(Math.random() * CUR_COLORS.length), returning };
+  }
+  me.name = name;
+  nameIn.blur(); $('pw').blur(); $('pw').value = ''; $('join').classList.add('hide'); window.scrollTo(0, 0);
+  roster(); syncDock(); status('Connecting...'); retry = 0; connect(true, !rejoin && !me.returning);
+});
+view.x = innerWidth / 2; view.y = innerHeight / 2; applyView(); syncDock();
+(async () => {
+  if (!slug) return screen('NO BOARD', 'Open the link your instructor shared.');
+  const s = await lookup();
+  if (s === 'missing') return screen('BOARD NOT FOUND', 'Check the link with your instructor.');
+  if (s === 'offline') return screen("CAN'T CONNECT", 'Check your connection, then reload.', true);
+  showJoin(s === 'locked');
+})();
+})();

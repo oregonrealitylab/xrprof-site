@@ -8,9 +8,9 @@ import { DurableObject } from "cloudflare:workers";
 
 const ALLOWED_ORIGINS = new Set(["https://xrprof.org", "https://www.xrprof.org"]);
 const SHAPES = 10, CURSOR_COLORS = 10, NOTE_COLORS = 8;
-const MAX_PEOPLE = 60, MAX_NOTES = 600, MAX_TEXT = 200, MAX_NAME = 8, MAX_MSG = 4096;
+const MAX_PEOPLE = 60, MAX_NOTES = 600, MAX_TEXT = 200, MAX_NAME = 8, MAX_MSG = 20000;
 const MIN_SIZE = 90, MAX_SIZE = 520, WORLD = 20000;
-const MAX_COMMENTS = 50;
+const MAX_COMMENTS = 50, MAX_IMAGES = 150, MAX_IMG_DATA = 12000, MIN_IMG = 60, MAX_IMG = 900, MAX_STROKES = 1500, MAX_LINKS = 600;
 const MAX_FOLDERS = 100, MAX_BOARDS = 500;
 const STUDENT_DAYS = 180, ADMIN_HOURS = 12, PBKDF2_ROUNDS = 50000;
 
@@ -95,6 +95,7 @@ export class Directory extends DurableObject {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS folders(id TEXT PRIMARY KEY, name TEXT NOT NULL, salt TEXT, hash TEXT, created INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS boards(slug TEXT PRIMARY KEY, folder_id TEXT NOT NULL, name TEXT NOT NULL, created INTEGER NOT NULL);`);
+    try { this.sql.exec("ALTER TABLE boards ADD COLUMN archived INTEGER NOT NULL DEFAULT 0"); } catch {}
     this.tries = new Map(); // failed password attempts, per address
   }
 
@@ -165,7 +166,7 @@ export class Directory extends DurableObject {
       if (!b) return fail(404, "No such board.");
       const f = this.folder(b.folder_id);
       const role = await this.authorize(b.slug, bearer);
-      return json({ slug: b.slug, name: b.name, folder: { id: f.id, name: f.name }, locked: !!f.hash, authorized: !!role, role });
+      return json({ slug: b.slug, name: b.name, folder: { id: f.id, name: f.name }, locked: !!f.hash, archived: !!b.archived, authorized: !!role, role });
     }
     if (method === "POST" && path === "/api/join") {
       const b = this.board(String(body.slug || ""));
@@ -199,7 +200,7 @@ export class Directory extends DurableObject {
       const stats = await Promise.all(boards.map((b) => this.room(b.slug).stats().catch(() => ({ notes: 0, people: 0 }))));
       const folders = this.sql.exec("SELECT id, name, hash, created FROM folders ORDER BY created").toArray().map((f) => ({
         id: f.id, name: f.name, locked: !!f.hash,
-        boards: boards.map((b, i) => ({ slug: b.slug, name: b.name, folder: b.folder_id, ...stats[i] })).filter((b) => b.folder === f.id),
+        boards: boards.map((b, i) => ({ slug: b.slug, name: b.name, folder: b.folder_id, archived: !!b.archived, ...stats[i] })).filter((b) => b.folder === f.id),
       }));
       return json({ folders });
     }
@@ -250,10 +251,15 @@ export class Directory extends DurableObject {
       this.sql.exec("INSERT INTO boards(slug, folder_id, name, created) VALUES(?, ?, ?, ?)", slug, f.id, name, Date.now());
       return json({ slug });
     }
-    if ((m = path.match(/^\/api\/admin\/boards\/([a-z0-9-]{1,48})(\/clear)?$/))) {
+    if ((m = path.match(/^\/api\/admin\/boards\/([a-z0-9-]{1,48})(\/clear|\/archive)?$/))) {
       const b = this.board(m[1]);
       if (!b) return fail(404, "No such board.");
-      if (m[2] && method === "POST") { await this.room(b.slug).clearNotes(); return json({ ok: true }); }
+      if (m[2] === "/clear" && method === "POST") { await this.room(b.slug).clearNotes(); return json({ ok: true }); }
+      if (m[2] === "/archive" && method === "POST") {
+        await this.room(b.slug).setArchived(!!body.on);
+        this.sql.exec("UPDATE boards SET archived = ? WHERE slug = ?", body.on ? 1 : 0, b.slug);
+        return json({ ok: true });
+      }
       if (!m[2] && method === "PATCH") {
         const name = oneLine(body.name, 60);
         if (!name) return fail(400, "Give the board a name.");
@@ -273,6 +279,9 @@ export class Directory extends DurableObject {
 /* ------------------------------------------------------------------ */
 /* Board: one live room                                                */
 /* ------------------------------------------------------------------ */
+const blankState = () => ({ locked: false, archived: false, drawAll: false, timer: null, outline: [], polls: [] });
+const SIDES = 4;
+
 export class Board extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -282,11 +291,18 @@ export class Board extends DurableObject {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
   load() {
-    this.sql.exec("CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY, data TEXT NOT NULL)");
-    this.notes = new Map();
-    for (const row of this.sql.exec("SELECT id, data FROM notes")) {
-      try { this.notes.set(row.id, JSON.parse(row.data)); } catch {}
-    }
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY, data TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS strokes(id TEXT PRIMARY KEY, data TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS links(id TEXT PRIMARY KEY, data TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT NOT NULL);`);
+    const read = (table) => {
+      const map = new Map();
+      for (const row of this.sql.exec(`SELECT id, data FROM ${table}`)) { try { map.set(row.id, JSON.parse(row.data)); } catch {} }
+      return map;
+    };
+    this.notes = read("notes"); this.strokes = read("strokes"); this.links = read("links");
+    this.st = blankState();
+    try { Object.assign(this.st, JSON.parse(this.sql.exec("SELECT v FROM kv WHERE k = 'st'").toArray()[0]?.v || "{}")); } catch {}
   }
 
   async fetch(request) {
@@ -302,9 +318,14 @@ export class Board extends DurableObject {
   /* Called by the Directory for the instructor page */
   stats() { return { notes: this.notes.size, people: this.people().size }; }
   clearNotes() {
-    this.sql.exec("DELETE FROM notes");
-    this.notes.clear();
+    this.sql.exec("DELETE FROM notes; DELETE FROM strokes; DELETE FROM links;");
+    this.notes.clear(); this.strokes.clear(); this.links.clear();
     this.broadcast({ t: "reset" });
+  }
+  setArchived(on) {
+    this.st.archived = !!on;
+    if (on) { this.st.locked = false; this.st.timer = null; this.st.polls.forEach((p) => { if (p.status === "live") p.status = "draft"; }); }
+    this.saveState(); this.sendState();
   }
   async wipe() {
     this.broadcast({ t: "gone" });
@@ -336,8 +357,27 @@ export class Board extends DurableObject {
     }
   }
 
-  save(n) {
-    this.sql.exec("INSERT OR REPLACE INTO notes(id, data) VALUES(?, ?)", n.id, JSON.stringify(n));
+  save(n) { this.sql.exec("INSERT OR REPLACE INTO notes(id, data) VALUES(?, ?)", n.id, JSON.stringify(n)); }
+  saveState() { this.sql.exec("INSERT OR REPLACE INTO kv(k, v) VALUES('st', ?)", JSON.stringify(this.st)); }
+
+  // What one person may see of the session state. Poll answers never leave the server.
+  publicState(u, admin) {
+    const s = this.st;
+    return {
+      locked: s.locked, archived: s.archived, drawAll: s.drawAll, timer: s.timer, outline: s.outline, now: Date.now(),
+      polls: s.polls.filter((p) => admin || p.status === "live").map((p) => {
+        const vals = Object.values(p.votes);
+        return { id: p.id, q: p.q, opts: p.opts, status: p.status, n: vals.length,
+          mine: u && u.uid in p.votes ? p.votes[u.uid] : null,
+          counts: admin ? p.opts.map((_, i) => vals.filter((v) => v === i).length) : null };
+      }),
+    };
+  }
+  sendState() {
+    for (const ws of this.ctx.getWebSockets()) {
+      const a = this.att(ws);
+      if (a.u) this.send(ws, { t: "st", st: this.publicState(a.u, a.role === "admin") });
+    }
   }
 
   webSocketMessage(ws, raw) {
@@ -345,7 +385,7 @@ export class Board extends DurableObject {
     let m;
     try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m !== "object") return;
-    const att = this.att(ws), me = att.u || null, admin = att.role === "admin";
+    const att = this.att(ws), me = att.u || null, admin = att.role === "admin", st = this.st;
 
     if (m.t === "hello") {
       if (!okId(m.uid)) return ws.close(1008, "bad id");
@@ -366,27 +406,38 @@ export class Board extends DurableObject {
       const user = { uid: m.uid, name: cleanName(m.name), shape, color };
       ws.serializeAttachment({ role: att.role, u: user });
       others.delete(user.uid);
-      this.send(ws, { t: "init", you: { ...user, admin }, users: [...others.values()], notes: [...this.notes.values()] });
+      this.send(ws, { t: "init", you: { ...user, admin }, users: [...others.values()], notes: [...this.notes.values()],
+        strokes: [...this.strokes.values()], links: [...this.links.values()], st: this.publicState(user, admin) });
       this.broadcast({ t: "join", user }, ws);
       return;
     }
     if (!me) return;
+    const by = { uid: me.uid, name: me.name };
+    const readOnly = st.archived || (st.locked && !admin); // the board's content is frozen for this person
+    const boss = admin && !st.archived;
 
     switch (m.t) {
       case "cur":
         this.broadcast({ t: "cur", uid: me.uid, x: Math.round(clamp(m.x, -WORLD, WORLD, 0)), y: Math.round(clamp(m.y, -WORLD, WORLD, 0)) }, ws);
         return;
 
+      /* ---- notes and images ---- */
       case "add": {
         const s = m.note || {};
-        if (!okId(s.id) || this.notes.has(s.id) || this.notes.size >= MAX_NOTES) return;
-        const n = {
-          id: s.id,
-          x: Math.round(clamp(s.x, -WORLD, WORLD, 0)), y: Math.round(clamp(s.y, -WORLD, WORLD, 0)),
-          w: Math.round(clamp(s.w, MIN_SIZE, MAX_SIZE, 180)), h: Math.round(clamp(s.h, MIN_SIZE, MAX_SIZE, 180)),
-          c: int(s.c, NOTE_COLORS, 0), text: clean(s.text, MAX_TEXT),
-          by: { uid: me.uid, name: me.name }, votes: [], cm: [],
-        };
+        if (readOnly || !okId(s.id) || this.notes.has(s.id) || this.notes.size >= MAX_NOTES) return;
+        const base = { id: s.id, x: Math.round(clamp(s.x, -WORLD, WORLD, 0)), y: Math.round(clamp(s.y, -WORLD, WORLD, 0)) };
+        let n;
+        if (s.k === "img") {
+          if (typeof s.p !== "string" || s.p.length > MAX_IMG_DATA || !/^[A-Za-z0-9+/=]+$/.test(s.p)) return;
+          let count = 0;
+          for (const v of this.notes.values()) if (v.k === "img") count++;
+          if (count >= MAX_IMAGES) return;
+          const ar = clamp(s.ar, 0.2, 5, 1), w = Math.round(clamp(s.w, MIN_IMG, MAX_IMG, 260));
+          n = { ...base, k: "img", w, h: Math.round(w / ar), ar, p: s.p, by, votes: [], cm: [] };
+        } else {
+          n = { ...base, w: Math.round(clamp(s.w, MIN_SIZE, MAX_SIZE, 180)), h: Math.round(clamp(s.h, MIN_SIZE, MAX_SIZE, 180)),
+            c: int(s.c, NOTE_COLORS, 0), text: clean(s.text, MAX_TEXT), by, votes: [], cm: [] };
+        }
         this.notes.set(n.id, n); this.save(n);
         this.broadcast({ t: "add", note: n }, ws);
         return;
@@ -394,12 +445,17 @@ export class Board extends DurableObject {
 
       case "upd": {
         const n = this.notes.get(m.id), p = m.p;
-        if (!n || !p || typeof p !== "object") return;
+        if (readOnly || !n || !p || typeof p !== "object") return;
         const mine = admin || n.by.uid === me.uid, out = {};
-        // Anyone can move a note; only its author (or the instructor) can resize, recolor or rewrite it.
-        if ("x" in p) out.x = n.x = Math.round(clamp(p.x, -WORLD, WORLD, n.x));
-        if ("y" in p) out.y = n.y = Math.round(clamp(p.y, -WORLD, WORLD, n.y));
-        if (mine) {
+        // Anyone can move a note or image; only its author (or the instructor) can resize, recolor or rewrite it.
+        // Poll result panels stay where the instructor puts them.
+        if (n.k !== "poll" || admin) {
+          if ("x" in p) out.x = n.x = Math.round(clamp(p.x, -WORLD, WORLD, n.x));
+          if ("y" in p) out.y = n.y = Math.round(clamp(p.y, -WORLD, WORLD, n.y));
+        }
+        if (mine && n.k === "img") {
+          if ("w" in p) { out.w = n.w = Math.round(clamp(p.w, MIN_IMG, MAX_IMG, n.w)); out.h = n.h = Math.round(n.w / n.ar); }
+        } else if (mine && !n.k) {
           if ("w" in p) out.w = n.w = Math.round(clamp(p.w, MIN_SIZE, MAX_SIZE, n.w));
           if ("h" in p) out.h = n.h = Math.round(clamp(p.h, MIN_SIZE, MAX_SIZE, n.h));
           if ("c" in p) out.c = n.c = int(p.c, NOTE_COLORS, n.c);
@@ -413,20 +469,33 @@ export class Board extends DurableObject {
 
       case "del": {
         const n = this.notes.get(m.id);
-        if (!n || !(admin || n.by.uid === me.uid)) return;
+        if (readOnly || !n || !(admin || (n.by.uid === me.uid && n.k !== "poll"))) return;
         this.notes.delete(n.id);
         this.sql.exec("DELETE FROM notes WHERE id = ?", n.id);
+        for (const l of [...this.links.values()]) {
+          if (l.a.n === n.id || l.b.n === n.id) { this.links.delete(l.id); this.sql.exec("DELETE FROM links WHERE id = ?", l.id); }
+        }
         this.broadcast({ t: "del", id: n.id }, ws);
+        return;
+      }
+
+      case "vote": {
+        const n = this.notes.get(m.id);
+        if (readOnly || !n || n.k === "poll") return;
+        const i = n.votes.indexOf(me.uid);
+        if (i >= 0) n.votes.splice(i, 1); else n.votes.push(me.uid);
+        this.save(n);
+        this.broadcast({ t: "vote", id: n.id, votes: n.votes }); // everyone, sender included
         return;
       }
 
       case "cmt": {
         const n = this.notes.get(m.id), c = m.c || {};
         const text = clean(c.text, MAX_TEXT).trim();
-        if (!n || !okId(c.id) || !text) return;
+        if (readOnly || !n || !okId(c.id) || !text) return;
         n.cm = n.cm || [];
         if (n.cm.length >= MAX_COMMENTS || n.cm.some((x) => x.id === c.id)) return;
-        const made = { id: c.id, text, by: { uid: me.uid, name: me.name }, t: Date.now() };
+        const made = { id: c.id, text, by, t: Date.now() };
         n.cm.push(made); this.save(n);
         this.broadcast({ t: "cmt", id: n.id, c: made }, ws);
         return;
@@ -435,19 +504,106 @@ export class Board extends DurableObject {
       case "cdel": {
         const n = this.notes.get(m.id);
         const i = n && n.cm ? n.cm.findIndex((x) => x.id === m.cid) : -1;
-        if (i < 0 || !(admin || n.cm[i].by.uid === me.uid)) return;
+        if (readOnly || i < 0 || !(admin || n.cm[i].by.uid === me.uid)) return;
         n.cm.splice(i, 1); this.save(n);
         this.broadcast({ t: "cdel", id: n.id, cid: m.cid }, ws);
         return;
       }
 
-      case "vote": {
-        const n = this.notes.get(m.id);
-        if (!n) return;
-        const i = n.votes.indexOf(me.uid);
-        if (i >= 0) n.votes.splice(i, 1); else n.votes.push(me.uid);
-        this.save(n);
-        this.broadcast({ t: "vote", id: n.id, votes: n.votes }); // everyone, sender included
+      /* ---- connectors ---- */
+      case "link": {
+        const l = m.l || {}, a = l.a || {}, b = l.b || {};
+        if (readOnly || !okId(l.id) || this.links.has(l.id) || this.links.size >= MAX_LINKS) return;
+        if (!this.notes.has(a.n) || !this.notes.has(b.n) || a.n === b.n) return;
+        const made = { id: l.id, a: { n: a.n, s: int(a.s, SIDES, 0) }, b: { n: b.n, s: int(b.s, SIDES, 0) }, by };
+        this.links.set(made.id, made);
+        this.sql.exec("INSERT OR REPLACE INTO links(id, data) VALUES(?, ?)", made.id, JSON.stringify(made));
+        this.broadcast({ t: "link", l: made }, ws);
+        return;
+      }
+      case "ldel": {
+        const l = this.links.get(m.id);
+        if (readOnly || !l || !(admin || l.by.uid === me.uid)) return;
+        this.links.delete(l.id); this.sql.exec("DELETE FROM links WHERE id = ?", l.id);
+        this.broadcast({ t: "ldel", id: l.id }, ws);
+        return;
+      }
+
+      /* ---- freehand drawing: instructor only unless switched on for everyone ---- */
+      case "stroke": {
+        const s = m.s || {};
+        if (readOnly || !(admin || st.drawAll) || !okId(s.id) || this.strokes.has(s.id) || this.strokes.size >= MAX_STROKES) return;
+        if (!Array.isArray(s.pts) || s.pts.length < 2 || s.pts.length > 800 || s.pts.length % 2) return;
+        const made = { id: s.id, pts: s.pts.map((v) => Math.round(clamp(v, -WORLD, WORLD, 0))), c: int(s.c, NOTE_COLORS, 7), by };
+        this.strokes.set(made.id, made);
+        this.sql.exec("INSERT OR REPLACE INTO strokes(id, data) VALUES(?, ?)", made.id, JSON.stringify(made));
+        this.broadcast({ t: "stroke", s: made }, ws);
+        return;
+      }
+      case "sdel": {
+        const s = this.strokes.get(m.id);
+        if (readOnly || !s || !(admin || s.by.uid === me.uid)) return;
+        this.strokes.delete(s.id); this.sql.exec("DELETE FROM strokes WHERE id = ?", s.id);
+        this.broadcast({ t: "sdel", id: s.id }, ws);
+        return;
+      }
+      case "sclear":
+        if (!boss) return;
+        this.strokes.clear(); this.sql.exec("DELETE FROM strokes");
+        this.broadcast({ t: "sclear" });
+        return;
+
+      /* ---- instructor session controls ---- */
+      case "set":
+        if (!boss || (m.k !== "locked" && m.k !== "drawAll")) return;
+        st[m.k] = !!m.v; this.saveState(); this.sendState();
+        return;
+      case "timer": {
+        if (!boss) return;
+        const secs = Math.round(clamp(m.secs, 0, 6 * 3600, 0));
+        st.timer = secs > 0 ? { end: Date.now() + secs * 1000, dur: secs } : null;
+        this.saveState(); this.sendState();
+        return;
+      }
+      case "bcast": {
+        const text = clean(m.text, 280).trim();
+        if (!boss || !text) return;
+        this.broadcast({ t: "bcast", text, from: me.name });
+        return;
+      }
+      case "outline": {
+        if (!boss || !Array.isArray(m.items)) return;
+        st.outline = m.items.slice(0, 60).map((it) => ({ id: okId(it && it.id) ? it.id : randId(8), text: oneLine(it && it.text, 120), done: !!(it && it.done), lvl: it && it.lvl ? 1 : 0 })).filter((it) => it.text);
+        this.saveState(); this.sendState();
+        return;
+      }
+      case "poll": {
+        const p = st.polls.find((x) => x.id === m.id);
+        if (m.a === "vote") {
+          if (st.archived || !p || p.status !== "live") return;
+          if (m.i === null) delete p.votes[me.uid]; else if (Number.isInteger(m.i) && m.i >= 0 && m.i < p.opts.length) p.votes[me.uid] = m.i; else return;
+          this.saveState(); this.sendState();
+          return;
+        }
+        if (!boss) return;
+        if (m.a === "new") {
+          const q = oneLine(m.q, 160), opts = (Array.isArray(m.opts) ? m.opts : []).map((o) => oneLine(o, 80)).filter(Boolean).slice(0, 6);
+          if (!q || opts.length < 2 || st.polls.length >= 20 || !okId(m.id) || p) return;
+          st.polls.push({ id: m.id, q, opts, status: "draft", votes: {} });
+        } else if (!p) return;
+        else if (m.a === "live") p.status = "live";
+        else if (m.a === "del") st.polls = st.polls.filter((x) => x !== p);
+        else if (m.a === "publish") {
+          // The results become a permanent panel on the board; individual answers are discarded.
+          const vals = Object.values(p.votes);
+          const panel = { id: "poll-" + p.id, k: "poll", x: Math.round(clamp(m.x, -WORLD, WORLD, 0)), y: Math.round(clamp(m.y, -WORLD, WORLD, 0)), w: 320, h: 90 + p.opts.length * 46,
+            q: p.q, opts: p.opts, counts: p.opts.map((_, i) => vals.filter((v) => v === i).length), total: vals.length, by, votes: [], cm: [] };
+          if (this.notes.has(panel.id)) return;
+          this.notes.set(panel.id, panel); this.save(panel);
+          this.broadcast({ t: "add", note: panel, fresh: 1 });
+          st.polls = st.polls.filter((x) => x !== p);
+        } else return;
+        this.saveState(); this.sendState();
         return;
       }
     }
