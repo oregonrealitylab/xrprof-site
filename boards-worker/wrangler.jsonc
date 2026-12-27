@@ -1,6 +1,7 @@
 {
   // Backend for xrprof.org/boards/ — deploys to boards.xrprof.org
   // The instructor password is a secret named ADMIN_PASSWORD, set in the Cloudflare dashboard.
+  // Folders, boards and class passwords are stored by the Directory object.
   "name": "xrprof-boards",
   "main": "src/index.js",
   "compatibility_date": "2025-10-01",
