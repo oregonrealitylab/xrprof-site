@@ -10,7 +10,7 @@ const ALLOWED_ORIGINS = new Set(["https://xrprof.org", "https://www.xrprof.org"]
 const SHAPES = 10, CURSOR_COLORS = 10, NOTE_COLORS = 8;
 const MAX_PEOPLE = 60, MAX_NOTES = 600, MAX_TEXT = 200, MAX_NAME = 8, MAX_MSG = 20000;
 const MIN_SIZE = 90, MAX_SIZE = 520, WORLD = 20000;
-const MAX_COMMENTS = 50, MAX_IMAGES = 120, MAX_VIDEOS = 40, MIN_VID = 200, VID_BAR = 34, MAX_IMG_DATA = 14000, MIN_IMG = 60, MAX_IMG = 900, MAX_STROKES = 1500, MAX_LINKS = 600;
+const MAX_COMMENTS = 50, MAX_IMAGES = 120, MAX_VIDEOS = 40, MAX_FRAMES = 60, MIN_FRAME = 120, MAX_FRAME = 8000, MIN_VID = 200, VID_BAR = 34, MAX_IMG_DATA = 14000, MIN_IMG = 60, MAX_IMG = 900, MAX_STROKES = 1500, MAX_LINKS = 600;
 const MAX_FOLDERS = 100, MAX_BOARDS = 500;
 const STUDENT_DAYS = 180, ADMIN_HOURS = 12, PBKDF2_ROUNDS = 50000;
 
@@ -298,7 +298,7 @@ export class Directory extends DurableObject {
 /* ------------------------------------------------------------------ */
 /* Board: one live room                                                */
 /* ------------------------------------------------------------------ */
-const blankState = () => ({ locked: false, archived: false, drawAll: false, videoAll: true, timer: null, outline: [], polls: [] });
+const blankState = () => ({ locked: false, archived: false, drawAll: false, videoAll: true, frameAll: false, timer: null, outline: [], polls: [] });
 const SIDES = 4;
 
 export class Board extends DurableObject {
@@ -376,6 +376,23 @@ export class Board extends DurableObject {
     }
   }
 
+  // Removes a card and any connectors attached to it.
+  removeNote(id) {
+    this.notes.delete(id);
+    this.sql.exec("DELETE FROM notes WHERE id = ?", id);
+    for (const l of [...this.links.values()]) {
+      if (l.a.n === id || l.b.n === id) { this.links.delete(l.id); this.sql.exec("DELETE FROM links WHERE id = ?", l.id); }
+    }
+  }
+  // The locked art board, if any, that holds this card (its centre is inside). Cards in one cannot be moved out.
+  cageOf(n) {
+    const cx = n.x + n.w / 2, cy = n.y + n.h / 2; let best = null;
+    for (const f of this.notes.values()) {
+      if (f.k !== "frame" || !f.lock || f === n) continue;
+      if (cx >= f.x && cx <= f.x + f.w && cy >= f.y && cy <= f.y + f.h && (!best || f.w * f.h < best.w * best.h)) best = f;
+    }
+    return best;
+  }
   save(n) { this.sql.exec("INSERT OR REPLACE INTO notes(id, data) VALUES(?, ?)", n.id, JSON.stringify(n)); }
   saveState() { this.sql.exec("INSERT OR REPLACE INTO kv(k, v) VALUES('st', ?)", JSON.stringify(this.st)); }
 
@@ -383,7 +400,7 @@ export class Board extends DurableObject {
   publicState(u, admin) {
     const s = this.st;
     return {
-      locked: s.locked, archived: s.archived, drawAll: s.drawAll, videoAll: s.videoAll !== false, timer: s.timer, outline: s.outline, now: Date.now(),
+      locked: s.locked, archived: s.archived, drawAll: s.drawAll, videoAll: s.videoAll !== false, frameAll: !!s.frameAll, timer: s.timer, outline: s.outline, now: Date.now(),
       polls: s.polls.filter((p) => admin || p.status === "live").map((p) => {
         const vals = Object.values(p.votes);
         return { id: p.id, q: p.q, opts: p.opts, status: p.status, n: vals.length,
@@ -453,6 +470,13 @@ export class Board extends DurableObject {
           if (count >= MAX_IMAGES) return;
           const ar = clamp(s.ar, 0.2, 5, 1), w = Math.round(clamp(s.w, MIN_IMG, MAX_IMG, 260));
           n = { ...base, k: "img", w, h: Math.round(w / ar), ar, p: s.p, by, votes: [], cm: [] };
+        } else if (s.k === "frame") {
+          // An art board: a named rectangle that sits behind the cards.
+          if (!(admin || st.frameAll)) return;
+          let count = 0;
+          for (const v of this.notes.values()) if (v.k === "frame") count++;
+          if (count >= MAX_FRAMES) return;
+          n = { ...base, k: "frame", w: Math.round(clamp(s.w, MIN_FRAME, MAX_FRAME, 600)), h: Math.round(clamp(s.h, MIN_FRAME, MAX_FRAME, 400)), name: oneLine(s.name, 40) || "Art board", lock: 0, by, votes: [], cm: [] };
         } else if (s.k === "yt") {
           // A YouTube card: the video's id, its title, and a preview picture saved with the board so it looks the same for everyone.
           if (!(admin || st.videoAll !== false) || typeof s.v !== "string" || !/^[A-Za-z0-9_-]{11}$/.test(s.v)) return;
@@ -477,9 +501,18 @@ export class Board extends DurableObject {
         const mine = admin || n.by.uid === me.uid, out = {};
         // Anyone can move a note or image; only its author (or the instructor) can resize, recolor or rewrite it.
         // Poll result panels stay where the instructor puts them.
-        if (n.k !== "poll" || admin) {
-          if ("x" in p) out.x = n.x = Math.round(clamp(p.x, -WORLD, WORLD, n.x));
-          if ("y" in p) out.y = n.y = Math.round(clamp(p.y, -WORLD, WORLD, n.y));
+        if (n.k === "frame" ? mine : n.k !== "poll" || admin) {
+          const cage = n.k === "frame" ? null : this.cageOf(n);
+          let x = "x" in p ? Math.round(clamp(p.x, -WORLD, WORLD, n.x)) : n.x, y = "y" in p ? Math.round(clamp(p.y, -WORLD, WORLD, n.y)) : n.y;
+          if (cage) { x = Math.round(clamp(x, cage.x, Math.max(cage.x, cage.x + cage.w - n.w), x)); y = Math.round(clamp(y, cage.y, Math.max(cage.y, cage.y + cage.h - n.h), y)); }
+          if ("x" in p) out.x = n.x = x;
+          if ("y" in p) out.y = n.y = y;
+        }
+        if (mine && n.k === "frame") {
+          if ("w" in p) out.w = n.w = Math.round(clamp(p.w, MIN_FRAME, MAX_FRAME, n.w));
+          if ("h" in p) out.h = n.h = Math.round(clamp(p.h, MIN_FRAME, MAX_FRAME, n.h));
+          if ("name" in p) out.name = n.name = oneLine(p.name, 40) || "Art board";
+          if ("lock" in p) out.lock = n.lock = p.lock ? 1 : 0;
         }
         if (mine && n.k === "img") {
           if ("w" in p) { out.w = n.w = Math.round(clamp(p.w, MIN_IMG, MAX_IMG, n.w)); out.h = n.h = Math.round(n.w / n.ar); }
@@ -500,18 +533,51 @@ export class Board extends DurableObject {
       case "del": {
         const n = this.notes.get(m.id);
         if (readOnly || !n || !(admin || (n.by.uid === me.uid && n.k !== "poll"))) return;
-        this.notes.delete(n.id);
-        this.sql.exec("DELETE FROM notes WHERE id = ?", n.id);
-        for (const l of [...this.links.values()]) {
-          if (l.a.n === n.id || l.b.n === n.id) { this.links.delete(l.id); this.sql.exec("DELETE FROM links WHERE id = ?", l.id); }
-        }
+        this.removeNote(n.id);
         this.broadcast({ t: "del", id: n.id }, ws);
+        return;
+      }
+
+      /* ---- art boards: move with everything on them, delete with or without their contents ---- */
+      case "fmove": {
+        const f = this.notes.get(m.id);
+        if (readOnly || !f || f.k !== "frame" || !(admin || f.by.uid === me.uid)) return;
+        const dx = Math.round(clamp(m.dx, -WORLD, WORLD, 0)), dy = Math.round(clamp(m.dy, -WORLD, WORLD, 0));
+        const ids = (Array.isArray(m.n) ? m.n : []).slice(0, MAX_NOTES).filter((id) => { const n = this.notes.get(id); return n && n !== f && (n.k !== "poll" || admin); });
+        const sids = (Array.isArray(m.s) ? m.s : []).slice(0, MAX_STROKES).filter((id) => this.strokes.has(id));
+        f.x += dx; f.y += dy;
+        for (const id of ids) { const n = this.notes.get(id); n.x += dx; n.y += dy; }
+        for (const id of sids) { const s = this.strokes.get(id); for (let i = 0; i < s.pts.length; i += 2) { s.pts[i] += dx; s.pts[i + 1] += dy; } }
+        if (!m.live) { // the drag has ended: write the new places down
+          this.save(f);
+          for (const id of ids) this.save(this.notes.get(id));
+          for (const id of sids) this.sql.exec("INSERT OR REPLACE INTO strokes(id, data) VALUES(?, ?)", id, JSON.stringify(this.strokes.get(id)));
+        }
+        this.broadcast({ t: "fmove", id: f.id, dx, dy, n: ids, s: sids }, ws);
+        return;
+      }
+      case "fdel": {
+        const f = this.notes.get(m.id);
+        if (readOnly || !f || f.k !== "frame" || !(admin || f.by.uid === me.uid)) return;
+        const gone = [], sgone = [];
+        if (m.all) { // contents too, limited to what this person may delete anyway
+          for (const id of (Array.isArray(m.n) ? m.n : []).slice(0, MAX_NOTES)) {
+            const n = this.notes.get(id);
+            if (n && n !== f && (admin || (n.by.uid === me.uid && n.k !== "poll"))) { this.removeNote(id); gone.push(id); }
+          }
+          for (const id of (Array.isArray(m.s) ? m.s : []).slice(0, MAX_STROKES)) {
+            const s = this.strokes.get(id);
+            if (s && (admin || s.by.uid === me.uid)) { this.strokes.delete(id); this.sql.exec("DELETE FROM strokes WHERE id = ?", id); sgone.push(id); }
+          }
+        }
+        this.removeNote(f.id);
+        this.broadcast({ t: "fdel", id: f.id, n: gone, s: sgone }); // everyone, sender included
         return;
       }
 
       case "vote": {
         const n = this.notes.get(m.id);
-        if (readOnly || !n || n.k === "poll") return;
+        if (readOnly || !n || n.k === "poll" || n.k === "frame") return;
         const i = n.votes.indexOf(me.uid);
         if (i >= 0) n.votes.splice(i, 1); else n.votes.push(me.uid);
         this.save(n);
@@ -522,7 +588,7 @@ export class Board extends DurableObject {
       case "cmt": {
         const n = this.notes.get(m.id), c = m.c || {};
         const text = clean(c.text, MAX_TEXT).trim();
-        if (readOnly || !n || !okId(c.id) || !text) return;
+        if (readOnly || !n || n.k === "frame" || !okId(c.id) || !text) return;
         n.cm = n.cm || [];
         if (n.cm.length >= MAX_COMMENTS || n.cm.some((x) => x.id === c.id)) return;
         const made = { id: c.id, text, by, t: Date.now() };
@@ -544,7 +610,7 @@ export class Board extends DurableObject {
       case "link": {
         const l = m.l || {}, a = l.a || {}, b = l.b || {};
         if (readOnly || !okId(l.id) || this.links.has(l.id) || this.links.size >= MAX_LINKS) return;
-        if (!this.notes.has(a.n) || !this.notes.has(b.n) || a.n === b.n) return;
+        if (!this.notes.has(a.n) || !this.notes.has(b.n) || a.n === b.n || this.notes.get(a.n).k === "frame" || this.notes.get(b.n).k === "frame") return;
         const made = { id: l.id, a: { n: a.n, s: int(a.s, SIDES, 0) }, b: { n: b.n, s: int(b.s, SIDES, 0) }, by };
         this.links.set(made.id, made);
         this.sql.exec("INSERT OR REPLACE INTO links(id, data) VALUES(?, ?)", made.id, JSON.stringify(made));
@@ -585,7 +651,7 @@ export class Board extends DurableObject {
 
       /* ---- instructor session controls ---- */
       case "set":
-        if (!boss || (m.k !== "locked" && m.k !== "drawAll" && m.k !== "videoAll")) return;
+        if (!boss || (m.k !== "locked" && m.k !== "drawAll" && m.k !== "videoAll" && m.k !== "frameAll")) return;
         st[m.k] = !!m.v; this.saveState(); this.sendState();
         return;
       case "timer": {

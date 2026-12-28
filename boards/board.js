@@ -45,6 +45,8 @@ const glyph = (rows) => '<svg viewBox="0 0 7 7" shape-rendering="crispEdges" ari
 const UP = glyph(['...#...', '..###..', '.#####.', '#######', '...#...', '...#...', '...#...']);
 const BUBBLE = glyph(['#######', '#######', '#######', '#######', '#######', '.##....', '.#.....']);
 const PLAY = glyph(['##.....', '####...', '######.', '#######', '######.', '####...', '##.....']);
+const LOCKED = glyph(['..###..', '.#...#.', '.#...#.', '#######', '###.###', '###.###', '#######']);
+const UNLOCKED = glyph(['..###..', '.#...#.', '.....#.', '#######', '###.###', '###.###', '#######']);
 const PENCIL = glyph(['.....##', '....###', '...###.', '..###..', '.###...', '##.....', '#......']);
 
 /* ---------- state ---------- */
@@ -53,9 +55,11 @@ const notes = new Map(), els = new Map(), users = new Map(), links = new Map(), 
 let me = null, sel = null, selLink = null, editing = null, placing = false, drawMode = false, noteColor = 0, ztop = 1, thread = null;
 let ws = null, online = false, retry = 0, queue = [], pingTimer = 0, dead = false;
 let info = null, token = '', skew = 0, pollsOpen = false, lastMouse = null;
-let st = { locked: false, archived: false, drawAll: false, videoAll: true, timer: null, outline: [], polls: [] };
+let st = { locked: false, archived: false, drawAll: false, videoAll: true, frameAll: false, timer: null, outline: [], polls: [] };
+let framing = false;
 const canWrite = () => !!me && !st.archived && (me.admin || !st.locked);
 const canDraw = () => canWrite() && (me.admin || st.drawAll);
+const canFrame = () => canWrite() && (me.admin || !!st.frameAll);
 const canVideo = () => canWrite() && (me.admin || st.videoAll !== false);
 
 /* ---------- view ---------- */
@@ -102,6 +106,7 @@ function place(n) {
   links.forEach((l) => { if (l.a.n === n.id || l.b.n === n.id) paintLink(l); });
 }
 function paint(n) {
+  if (n.k === 'frame') return paintFrame(n);
   let el = els.get(n.id);
   if (!el) {
     el = mk('div', 'note'); el.dataset.id = n.id;
@@ -174,12 +179,13 @@ function select(id) {
   if (sel === id) return;
   const prev = sel; sel = id;
   if (prev && notes.has(prev)) { const t = els.get(prev).querySelector('.txt'); if (t) t.scrollTop = 0; paint(notes.get(prev)); }
-  if (id && notes.has(id)) { const n = notes.get(id); els.get(id).style.zIndex = ++ztop; paint(n); if (!n.k && canEdit(n)) setColor(n.c, false); }
+  if (id && notes.has(id)) { const n = notes.get(id); if (n.k !== 'frame') els.get(id).style.zIndex = ++ztop; paint(n); if (!n.k && canEdit(n)) setColor(n.c, false); }
   syncDock();
 }
 function syncDock() {
   const w = canWrite(), n = notes.get(sel), l = links.get(selLink);
   $('add').disabled = !w; $('imgBtn').disabled = !w; $('vidBtn').disabled = !canVideo();
+  $('frameBtn').classList.toggle('hide', !canFrame()); $('frameBtn').classList.toggle('on', framing);
   $('drawBtn').classList.toggle('hide', !canDraw()); $('drawBtn').classList.toggle('on', drawMode);
   $('undoBtn').classList.toggle('hide', !drawMode);
   $('del').disabled = !((n && canEdit(n)) || (l && w && (me.admin || l.by.uid === me.uid)));
@@ -275,7 +281,7 @@ function endEdit() {
   if (n) { paint(n); if (thread === id) renderThread(); }
 }
 function vote(id) {
-  const n = notes.get(id); if (!n || n.k === 'poll' || !canWrite()) return;
+  const n = notes.get(id); if (!n || n.k === 'poll' || n.k === 'frame' || !canWrite()) return;
   const i = n.votes.indexOf(me.uid); if (i >= 0) n.votes.splice(i, 1); else n.votes.push(me.uid);
   paint(n);
   const v = els.get(id).querySelector('.vote'); v.classList.remove('pop'); void v.offsetWidth; v.classList.add('pop');
@@ -297,7 +303,7 @@ function keyboardMoved() { document.documentElement.style.setProperty('--kb', ke
 if (window.visualViewport) { visualViewport.addEventListener('resize', keyboardMoved); visualViewport.addEventListener('scroll', keyboardMoved); }
 
 function setPlacing(on) {
-  placing = on && canWrite(); if (placing) setDraw(false);
+  placing = on && canWrite(); if (placing) { setDraw(false); if (framing) setFraming(false); }
   document.body.classList.toggle('placing', placing);
   hint(placing ? 'Tap where you want your note' : '', placing ? 0 : 1);
 }
@@ -308,6 +314,94 @@ function hint(text, ms) {
   h.textContent = text; h.classList.add('show');
   if (ms) hintTimer = setTimeout(() => h.classList.remove('show'), ms);
 }
+
+/* ---------- art boards ---------- */
+// A named rectangle behind the cards. Dragging its name tab moves it together with everything on it;
+// locking it keeps the things on it from being moved off.
+function paintFrame(n) {
+  let el = els.get(n.id); const id = n.id;
+  if (!el) {
+    el = mk('div', 'frame'); el.dataset.id = id;
+    const name = mk('div', 'fname'), lock = mk('div', 'flock'), x = mk('div', 'fdx', 'X'), h = mk('div', 'fhandle');
+    [name, lock, x].forEach((b) => { b.tabIndex = 0; b.setAttribute('role', 'button'); });
+    x.setAttribute('aria-label', 'Delete this art board');
+    const key = (fn) => (e) => { if ((e.key === 'Enter' || e.key === ' ') && !e.target.closest('input')) { e.preventDefault(); e.stopPropagation(); fn(); } };
+    name.addEventListener('keydown', key(() => { select(id); renameFrame(id); }));
+    lock.addEventListener('keydown', key(() => toggleFrameLock(id)));
+    x.addEventListener('keydown', key(() => askFrameDelete(id)));
+    el.append(name, lock, x, h); world.append(el); els.set(id, el);
+  }
+  const ed = canEdit(n), nm = el.querySelector('.fname'), lk = el.querySelector('.flock');
+  el.style.transform = 'translate(' + n.x + 'px,' + n.y + 'px)'; el.style.width = n.w + 'px'; el.style.height = n.h + 'px';
+  el.classList.toggle('mine', ed); el.classList.toggle('sel', sel === id); el.classList.toggle('locked', !!n.lock);
+  if (!nm.querySelector('input')) nm.textContent = n.name;
+  nm.setAttribute('aria-label', 'Art board: ' + n.name + (ed ? '. Press Enter to rename.' : ''));
+  lk.innerHTML = n.lock ? LOCKED : UNLOCKED; lk.setAttribute('aria-pressed', n.lock ? 'true' : 'false');
+  lk.title = n.lock ? 'Locked: things on this art board cannot be moved off it' : 'Unlocked: things can be moved on and off';
+  lk.setAttribute('aria-label', lk.title + (ed ? (n.lock ? '. Press to unlock.' : '. Press to lock.') : ''));
+}
+const within = (F, x, y) => x >= F.x && x <= F.x + F.w && y >= F.y && y <= F.y + F.h;
+function membersOf(F) { // everything whose middle sits on the art board
+  const n = [], s = [];
+  notes.forEach((o) => { if (o !== F && within(F, o.x + o.w / 2, o.y + hOf(o) / 2)) n.push(o.id); });
+  strokes.forEach((k) => { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let i = 0; i < k.pts.length; i += 2) { x0 = Math.min(x0, k.pts[i]); x1 = Math.max(x1, k.pts[i]); y0 = Math.min(y0, k.pts[i + 1]); y1 = Math.max(y1, k.pts[i + 1]); } if (within(F, (x0 + x1) / 2, (y0 + y1) / 2)) s.push(k.id); });
+  return { n, s };
+}
+function cageOf(n) { // the locked art board this card sits on, if any
+  if (!n || n.k === 'frame') return null;
+  const cx = n.x + n.w / 2, cy = n.y + hOf(n) / 2; let best = null;
+  notes.forEach((f) => { if (f.k === 'frame' && f.lock && within(f, cx, cy) && (!best || f.w * f.h < best.w * best.h)) best = f; });
+  return best;
+}
+function keepIn(n, F) { if (!F) return; const h = hOf(n); n.x = Math.round(clamp(n.x, F.x, Math.max(F.x, F.x + F.w - n.w))); n.y = Math.round(clamp(n.y, F.y, Math.max(F.y, F.y + F.h - h))); }
+function shiftFrame(id, dx, dy, nids, sids) {
+  const F = notes.get(id); if (F) { F.x += dx; F.y += dy; paintFrame(F); }
+  (nids || []).forEach((i) => { const o = notes.get(i); if (o && o !== F && !(gesture && gesture.n === o && gesture.moved)) { o.x += dx; o.y += dy; if (o.k === 'frame') paintFrame(o); else place(o); } });
+  (sids || []).forEach((i) => { const k = strokes.get(i); if (k) { for (let j = 0; j < k.pts.length; j += 2) { k.pts[j] += dx; k.pts[j + 1] += dy; } paintStroke(k); } });
+}
+function endFrameDrag(g) { op({ t: 'fmove', id: g.n.id, dx: g.pdx, dy: g.pdy, n: g.mem.n, s: g.mem.s }); g.pdx = g.pdy = 0; }
+function setFraming(on) {
+  framing = on && canFrame(); if (framing) { setPlacing(false); setDraw(false); }
+  document.body.classList.toggle('framing', framing); syncDock();
+  hint(framing ? 'Drag on the board to draw an art board' : '', framing ? 0 : 1);
+}
+function renameFrame(id) {
+  const n = notes.get(id), el = els.get(id); if (!n || !el || !canEdit(n)) return;
+  const nm = el.querySelector('.fname'); if (nm.querySelector('input')) return;
+  const inp = document.createElement('input'); inp.maxLength = 40; inp.value = n.name; inp.setAttribute('aria-label', 'Art board name');
+  nm.textContent = ''; nm.append(inp); inp.focus(); inp.select();
+  let done = false;
+  const finish = (save) => { if (done) return; done = true; const v = inp.value.replace(/\s+/g, ' ').trim().slice(0, 40) || 'Art board'; inp.remove(); window.scrollTo(0, 0);
+    if (save && v !== n.name && canEdit(n)) { n.name = v; op({ t: 'upd', id, p: { name: v } }); } paintFrame(n); };
+  inp.addEventListener('blur', () => finish(true));
+  inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') finish(true); else if (e.key === 'Escape') finish(false); });
+}
+function toggleFrameLock(id) {
+  const n = notes.get(id); if (!n || !canEdit(n)) return;
+  n.lock = n.lock ? 0 : 1; paintFrame(n); op({ t: 'upd', id, p: { lock: n.lock } });
+  hint(n.lock ? 'Locked: things on "' + n.name + '" can still be moved and edited, but not taken off it' : 'Unlocked "' + n.name + '"', 4500);
+}
+let fdPending = null;
+function askFrameDelete(id) {
+  const F = notes.get(id); if (!F || !canEdit(F)) return;
+  const mem = membersOf(F), mineOnly = (o) => me.admin || (o.by.uid === me.uid && o.k !== 'poll');
+  const n = mem.n.filter((i) => mineOnly(notes.get(i))), s = mem.s.filter((i) => me.admin || strokes.get(i).by.uid === me.uid), count = n.length + s.length, skipped = mem.n.length + mem.s.length - count;
+  fdPending = { id, n, s };
+  $('fdTitle').textContent = 'DELETE "' + F.name.toUpperCase() + '"?';
+  $('fdText').textContent = count ? 'This art board has ' + count + ' thing' + (count === 1 ? '' : 's') + ' on it' + (skipped ? ' that you can delete (' + skipped + ' more belong to other people and will stay)' : '') + '. Deleting cannot be undone.'
+    : 'Nothing ' + (skipped ? 'of yours ' : '') + 'is on this art board. Deleting cannot be undone.';
+  $('fdAll').textContent = 'REMOVE THE ART BOARD AND THE ' + count + ' THING' + (count === 1 ? '' : 'S') + ' ON IT'; $('fdAll').classList.toggle('hide', !count);
+  $('fdel').classList.remove('hide'); $('fdCancel').focus();
+}
+function frameDelete(all) {
+  const p = fdPending; fdPending = null; $('fdel').classList.add('hide'); if (!p || !notes.has(p.id)) return;
+  if (all) { p.n.forEach(drop); p.s.forEach(dropStroke); }
+  drop(p.id); op({ t: 'fdel', id: p.id, all: !!all, n: all ? p.n : [], s: all ? p.s : [] });
+}
+$('fdOnly').addEventListener('click', () => frameDelete(false));
+$('fdAll').addEventListener('click', () => frameDelete(true));
+$('fdCancel').addEventListener('click', () => { fdPending = null; $('fdel').classList.add('hide'); });
+$('frameBtn').addEventListener('click', () => setFraming(!framing));
 
 /* ---------- connectors ---------- */
 function anchor(n, s) {
@@ -346,7 +440,7 @@ function paintStroke(s) {
 }
 function dropStroke(id) { const p = sels.get(id); if (p) p.remove(); sels.delete(id); strokes.delete(id); }
 function setDraw(on) {
-  drawMode = on && canDraw(); if (drawMode) { setPlacing(false); select(null); selectLink(null); }
+  drawMode = on && canDraw(); if (drawMode) { setPlacing(false); if (framing) setFraming(false); select(null); selectLink(null); }
   document.body.classList.toggle('drawing', drawMode); syncDock();
   if (on && drawMode) hint('Draw with one finger or the mouse. Two fingers still move the board.', 4000);
 }
@@ -463,6 +557,7 @@ function applyState(s) {
   document.body.classList.toggle('ro', !w); document.body.classList.toggle('admin', !!(me && me.admin));
   if (!w) { if (editing) endEdit(); setPlacing(false); }
   if (drawMode && !canDraw()) setDraw(false);
+  if (framing && !canFrame()) setFraming(false);
   const chip = $('lockChip'); chip.textContent = st.archived ? 'ARCHIVED \u00b7 READ-ONLY' : 'LOCKED'; chip.classList.toggle('hide', !(st.archived || st.locked));
   $('toolsBtn').classList.toggle('hide', !(me && me.admin) || st.archived);
   notes.forEach(paint); syncDock(); tick(); renderOutline();
@@ -527,7 +622,7 @@ $('bOk').addEventListener('click', () => $('bcast').classList.add('hide'));
 
 /* ---------- instructor tools ---------- */
 function syncTools(fresh) {
-  $('tLock').checked = st.locked; $('tDraw').checked = st.drawAll; $('tVideo').checked = st.videoAll !== false;
+  $('tLock').checked = st.locked; $('tDraw').checked = st.drawAll; $('tVideo').checked = st.videoAll !== false; $('tFrame').checked = !!st.frameAll;
   if (fresh) $('tOutline').value = (st.outline || []).map((i) => (i.lvl ? '- ' : '') + i.text).join('\n');
   const box = $('tPolls'); box.textContent = '';
   st.polls.forEach((p) => {
@@ -545,6 +640,7 @@ $('tools').addEventListener('pointerdown', (e) => { if (e.target === $('tools'))
 $('tLock').addEventListener('change', () => op({ t: 'set', k: 'locked', v: $('tLock').checked }));
 $('tDraw').addEventListener('change', () => op({ t: 'set', k: 'drawAll', v: $('tDraw').checked }));
 $('tVideo').addEventListener('change', () => op({ t: 'set', k: 'videoAll', v: $('tVideo').checked }));
+$('tFrame').addEventListener('change', () => op({ t: 'set', k: 'frameAll', v: $('tFrame').checked }));
 $('tStart').addEventListener('click', () => { const m = clamp(parseFloat($('tMin').value) || 0, 0, 360); if (m > 0) { op({ t: 'timer', secs: Math.round(m * 60) }); $('tools').classList.add('hide'); } });
 $('tStop').addEventListener('click', () => op({ t: 'timer', secs: 0 }));
 function sendBroadcast() { const text = $('tMsg').value.trim(); if (!text) return; op({ t: 'bcast', text }); $('tMsg').value = ''; }
@@ -591,9 +687,12 @@ async function exportImage() {
   const g = cv.getContext('2d'), F = (px, bold) => (bold ? '700 ' : '500 ') + px + 'px "Pixelify Sans","Courier New",monospace';
   g.fillStyle = '#0c0f0d'; g.fillRect(0, 0, cv.width, cv.height);
   g.scale(k, k); g.translate(pad - b.x0, pad - b.y0); g.textBaseline = 'top'; g.lineJoin = 'round'; g.lineCap = 'round';
+  notes.forEach((n) => { if (n.k !== 'frame') return;
+    g.fillStyle = n.lock ? 'rgba(255,224,102,.05)' : 'rgba(242,245,238,.06)'; g.fillRect(n.x, n.y, n.w, n.h); g.strokeStyle = n.lock ? '#ffe066' : 'rgba(242,245,238,.5)'; g.lineWidth = 2; g.strokeRect(n.x, n.y, n.w, n.h);
+    g.font = F(15, true); g.fillStyle = '#f2f5ee'; g.fillText(n.name + (n.lock ? '  (locked)' : ''), n.x + 2, n.y - 24); });
   g.strokeStyle = '#f2f5ee'; g.lineWidth = 3;
   links.forEach((l) => { const A = notes.get(l.a.n), B = notes.get(l.b.n); if (A && B) g.stroke(new Path2D(curve(anchor(A, l.a.s), l.a.s, anchor(B, l.b.s), l.b.s))); });
-  [...notes.values()].sort((p, q) => (+els.get(p.id).style.zIndex || 0) - (+els.get(q.id).style.zIndex || 0)).forEach((n) => {
+  [...notes.values()].filter((n) => n.k !== 'frame').sort((p, q) => (+els.get(p.id).style.zIndex || 0) - (+els.get(q.id).style.zIndex || 0)).forEach((n) => {
     const h = hOf(n);
     g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(n.x + 5, n.y + 5, n.w, h);
     if (n.k === 'img') { g.imageSmoothingEnabled = false; g.drawImage(els.get(n.id).querySelector('canvas'), n.x, n.y, n.w, h); g.imageSmoothingEnabled = true; g.strokeStyle = '#f2f5ee'; g.lineWidth = 2; g.strokeRect(n.x, n.y, n.w, h); }
@@ -737,6 +836,8 @@ function handle(m, first) {
     case 'vote': { const n = notes.get(m.id); if (n) { n.votes = m.votes; paint(n); } break; }
     case 'cmt': { const n = notes.get(m.id); if (n) { n.cm = n.cm || []; if (!n.cm.some((c) => c.id === m.c.id)) n.cm.push(m.c); paint(n); if (thread === n.id) renderThread(); } break; }
     case 'cdel': { const n = notes.get(m.id); if (n) { n.cm = (n.cm || []).filter((c) => c.id !== m.cid); paint(n); if (thread === n.id) renderThread(); } break; }
+    case 'fmove': shiftFrame(m.id, m.dx, m.dy, m.n, m.s); break;
+    case 'fdel': (m.n || []).forEach(drop); (m.s || []).forEach(dropStroke); drop(m.id); break;
     case 'link': links.set(m.l.id, m.l); paintLink(m.l); break;
     case 'ldel': dropLink(m.id); break;
     case 'stroke': strokes.set(m.s.id, m.s); paintStroke(m.s); break;
@@ -755,18 +856,21 @@ const pts = new Map();
 let gesture = null, pinch = null, lastTap = null, lastLive = 0, scrollTipShown = false;
 function cancelTemp(g) { if (g && g.el) g.el.remove(); document.body.classList.remove('linking'); }
 stage.addEventListener('pointerdown', (e) => {
-  if (!me || e.target.closest('textarea')) return;
+  if (!me || e.target.closest('textarea, input')) return;
   if (e.pointerType === 'mouse' && e.button !== 0) return;
   if (editing) endEdit();
   try { stage.setPointerCapture(e.pointerId); } catch {}
   pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pts.size === 2) {
     if (gesture && gesture.moved && (gesture.type === 'drag' || gesture.type === 'resize')) finish(gesture);
+    if (gesture && gesture.type === 'fdrag' && gesture.moved) endFrameDrag(gesture);
+    if (gesture && gesture.type === 'fresize' && gesture.moved) op({ t: 'upd', id: gesture.n.id, p: { w: gesture.n.w, h: gesture.n.h } });
     cancelTemp(gesture); gesture = null; const [a, b] = [...pts.values()];
     pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
     return;
   }
   if (pts.size > 2) return;
+  const fEl = e.target.closest('.frame'), F = fEl && fEl.dataset.id ? notes.get(fEl.dataset.id) : null;
   const t = e.target, noteEl = t.closest('.note'), n = noteEl && notes.get(noteEl.dataset.id), w = toWorld(e.clientX, e.clientY), lk = t.closest('.lk');
   const base = { id: e.pointerId, sx: e.clientX, sy: e.clientY, moved: false, n: n || null }, wasSel = !!n && sel === n.id;
   if (drawMode && canDraw()) {
@@ -774,6 +878,14 @@ stage.addEventListener('pointerdown', (e) => {
     gesture = Object.assign(base, { type: 'draw', n: null, pts: [Math.round(w.x), Math.round(w.y)], el }); el.setAttribute('d', pathOf(gesture.pts));
   }
   else if (placing) { gesture = null; addNote(w.x, w.y); e.preventDefault(); }
+  else if (framing) { const el = mk('div', 'frame temp'); world.append(el); gesture = Object.assign(base, { type: 'fnew', n: null, x0: w.x, y0: w.y, el }); }
+  else if (F && t.closest('.flock')) gesture = Object.assign(base, { type: 'flock', n: F });
+  else if (F && t.closest('.fdx')) gesture = Object.assign(base, { type: 'fx', n: F });
+  else if (F && t.closest('.fhandle') && canEdit(F)) gesture = Object.assign(base, { type: 'fresize', n: F, w0: F.w, h0: F.h });
+  else if (F && t.closest('.fname')) {
+    if (!canEdit(F)) gesture = Object.assign(base, { type: 'pan', n: null, vx: view.x, vy: view.y });
+    else { const was = sel === F.id; select(F.id); gesture = Object.assign(base, { type: 'fdrag', n: F, was, mem: membersOf(F), lx: w.x, ly: w.y, pdx: 0, pdy: 0 }); }
+  }
   else if (lk && lk.getAttribute('data-id')) { gesture = null; selectLink(lk.getAttribute('data-id')); }
   else if (n && t.closest('.cbtn')) gesture = Object.assign(base, { type: 'cbtn' });
   else if (n && t.closest('.ebtn')) gesture = Object.assign(base, { type: 'ebtn' });
@@ -786,10 +898,10 @@ stage.addEventListener('pointerdown', (e) => {
     document.body.classList.add('linking');
     gesture = Object.assign(base, { type: 'link', from: { n: n.id, s: +t.closest('.port').dataset.s }, el: linkEl('temp') });
   }
-  else if (n && t.closest('.handle') && canEdit(n)) gesture = Object.assign(base, { type: 'resize', w0: n.w, h0: n.h });
+  else if (n && t.closest('.handle') && canEdit(n)) gesture = Object.assign(base, { type: 'resize', w0: n.w, h0: n.h, cage: cageOf(n) });
   else if (n && wasSel && e.pointerType !== 'mouse' && noteEl.classList.contains('long')) // touch: a selected long note scrolls under the finger
     gesture = Object.assign(base, { type: 'scroll', top0: noteEl.querySelector('.txt').scrollTop });
-  else if (n) { select(n.id); gesture = canMove(n) ? Object.assign(base, { type: 'drag', ox: w.x - n.x, oy: w.y - n.y }) : Object.assign(base, { type: 'pan', vx: view.x, vy: view.y }); }
+  else if (n) { select(n.id); gesture = canMove(n) ? Object.assign(base, { type: 'drag', ox: w.x - n.x, oy: w.y - n.y, cage: cageOf(n) }) : Object.assign(base, { type: 'pan', vx: view.x, vy: view.y }); }
   else { select(null); selectLink(null); gesture = Object.assign(base, { type: 'pan', vx: view.x, vy: view.y }); }
 });
 stage.addEventListener('pointermove', (e) => {
@@ -820,16 +932,30 @@ stage.addEventListener('pointermove', (e) => {
     return;
   }
   if (g.type === 'pan') { view.x = g.vx + dx; view.y = g.vy + dy; return later(); }
+  if (g.type === 'flock' || g.type === 'fx') return;
+  if (g.type === 'fnew') { const x = Math.min(g.x0, w.x), y = Math.min(g.y0, w.y); g.el.style.transform = 'translate(' + x + 'px,' + y + 'px)'; g.el.style.width = Math.abs(w.x - g.x0) + 'px'; g.el.style.height = Math.abs(w.y - g.y0) + 'px'; return; }
+  if (g.type === 'fdrag') {
+    const mx = Math.round(w.x - g.lx), my = Math.round(w.y - g.ly); if (!mx && !my) return;
+    shiftFrame(g.n.id, mx, my, g.mem.n, g.mem.s); g.lx += mx; g.ly += my; g.pdx += mx; g.pdy += my;
+    const now = performance.now(); if (now - lastLive > 60) { lastLive = now; op({ t: 'fmove', id: g.n.id, dx: g.pdx, dy: g.pdy, n: g.mem.n, s: g.mem.s, live: 1 }); g.pdx = g.pdy = 0; }
+    return;
+  }
+  if (g.type === 'fresize') {
+    g.n.w = Math.round(clamp(g.w0 + dx / view.s, 120, 8000)); g.n.h = Math.round(clamp(g.h0 + dy / view.s, 120, 8000)); paintFrame(g.n);
+    const now = performance.now(); if (now - lastLive > 60) { lastLive = now; op({ t: 'upd', id: g.n.id, p: { w: g.n.w, h: g.n.h }, live: 1 }); }
+    return;
+  }
   if (g.type === 'link') {
     const A = notes.get(g.from.n); if (!A) return;
     const d = curve(anchor(A, g.from.s), g.from.s, [w.x, w.y], null); g.el.firstChild.setAttribute('d', d); g.el.lastChild.setAttribute('d', d); return;
   }
   const n = g.n; if (!notes.has(n.id)) return;
   let p;
-  if (g.type === 'drag') { n.x = Math.round(w.x - g.ox); n.y = Math.round(w.y - g.oy); p = { x: n.x, y: n.y }; }
-  else if (n.k === 'img') { n.w = Math.round(clamp(g.w0 + dx / view.s, MIN_IMG, MAX_IMG)); n.h = Math.round(n.w / n.ar); p = { w: n.w }; }
-  else if (n.k === 'yt') { n.w = Math.round(clamp(g.w0 + dx / view.s, MIN_VID, MAX_IMG)); n.h = Math.round(n.w * 9 / 16) + VID_BAR; p = { w: n.w }; }
-  else { n.w = Math.round(clamp(g.w0 + dx / view.s, MIN, MAX)); n.h = Math.round(clamp(g.h0 + dy / view.s, MIN, MAX)); p = { w: n.w, h: n.h }; }
+  const C = g.cage, maxW = C ? Math.max(MIN_IMG, C.x + C.w - n.x) : 1e9, maxH = C ? Math.max(MIN_IMG, C.y + C.h - n.y) : 1e9; // a locked art board keeps its cards inside
+  if (g.type === 'drag') { n.x = Math.round(w.x - g.ox); n.y = Math.round(w.y - g.oy); keepIn(n, C); p = { x: n.x, y: n.y }; }
+  else if (n.k === 'img') { n.w = Math.round(clamp(Math.min(g.w0 + dx / view.s, maxW, maxH * n.ar), MIN_IMG, MAX_IMG)); n.h = Math.round(n.w / n.ar); p = { w: n.w }; }
+  else if (n.k === 'yt') { n.w = Math.round(clamp(Math.min(g.w0 + dx / view.s, maxW, (maxH - VID_BAR) * 16 / 9), MIN_VID, MAX_IMG)); n.h = Math.round(n.w * 9 / 16) + VID_BAR; p = { w: n.w }; }
+  else { n.w = Math.round(clamp(Math.min(g.w0 + dx / view.s, maxW), MIN, MAX)); n.h = Math.round(clamp(Math.min(g.h0 + dy / view.s, maxH), MIN, MAX)); p = { w: n.w, h: n.h }; }
   later(n);
   const now = performance.now(); if (now - lastLive > 60) { lastLive = now; op({ t: 'upd', id: n.id, p, live: 1 }); }
 });
@@ -861,6 +987,17 @@ function up(e) {
     strokes.set(s.id, s); paintStroke(s); op({ t: 'stroke', s }); return;
   }
   if (g.type === 'link') { if (e.type === 'pointercancel') cancelTemp(g); else finishLink(g, e); lastTap = null; return; }
+  if (g.type === 'fnew') {
+    g.el.remove(); lastTap = null; if (e.type === 'pointercancel' || !canFrame()) return;
+    const w = toWorld(e.clientX, e.clientY), x = Math.round(Math.min(g.x0, w.x)), y = Math.round(Math.min(g.y0, w.y)), fw = Math.round(Math.abs(w.x - g.x0)), fh = Math.round(Math.abs(w.y - g.y0));
+    if (fw < 120 || fh < 120) return hint('Drag out a bigger rectangle to make an art board', 3500);
+    const n = { id: rid(12), k: 'frame', x, y, w: Math.min(fw, 8000), h: Math.min(fh, 8000), name: 'Art board', lock: 0, by: { uid: me.uid, name: me.name }, votes: [], cm: [] };
+    notes.set(n.id, n); paintFrame(n); op({ t: 'add', note: n }); setFraming(false); select(n.id); renameFrame(n.id); return;
+  }
+  if (g.type === 'fdrag') { lastTap = null; if (g.moved) endFrameDrag(g); else if (g.was && e.type !== 'pointercancel') renameFrame(g.n.id); return; }
+  if (g.type === 'fresize') { lastTap = null; if (g.moved) op({ t: 'upd', id: g.n.id, p: { w: g.n.w, h: g.n.h } }); return; }
+  if (g.type === 'flock') { lastTap = null; if (!g.moved && e.type !== 'pointercancel') toggleFrameLock(g.n.id); return; }
+  if (g.type === 'fx') { lastTap = null; if (!g.moved && e.type !== 'pointercancel') askFrameDelete(g.n.id); return; }
   if (g.moved) { if (g.type === 'drag' || g.type === 'resize') { finish(g); if (g.type === 'resize') paint(g.n); } lastTap = null; return; }
   if (e.type === 'pointercancel') return;
   if (g.type === 'cbtn') { lastTap = null; openThread(g.n.id); }
@@ -879,8 +1016,8 @@ function up(e) {
 stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
 // A press on the board must not move keyboard focus onto a card's buttons (on phones that would close a note
 // the moment it opens for editing). It does put away a text box that is open elsewhere, such as the comment box.
-stage.addEventListener('mousedown', (e) => { if (!e.target.closest('textarea')) e.preventDefault(); });
-stage.addEventListener('pointerdown', (e) => { const a = document.activeElement; if (a && a !== document.body && a.matches('input, textarea') && !e.target.closest('textarea') && !stage.contains(a)) a.blur(); }, true);
+stage.addEventListener('mousedown', (e) => { if (!e.target.closest('textarea, input')) e.preventDefault(); });
+stage.addEventListener('pointerdown', (e) => { const a = document.activeElement; if (a && a !== document.body && a.matches('input, textarea') && !e.target.closest('textarea, input') && !stage.contains(a)) a.blur(); if (a && a.matches && a.matches('.fname input') && e.target !== a) a.blur(); }, true);
 stage.addEventListener('dblclick', (e) => e.preventDefault());
 stage.addEventListener('wheel', (e) => {
   if (e.target.closest('textarea')) return;
@@ -909,17 +1046,17 @@ world.addEventListener('keydown', (e) => {
   else if (e.key === 'PageDown' || e.key === 'PageUp') scrollNote(n, (e.key === 'PageDown' ? 1 : -1) * 120);
   else if (e.key === 'u' || e.key === 'U') vote(n.id);
   else if (e.key === 'c' || e.key === 'C') openThread(n.id);
-  else if (arrow && canMove(n)) { n.x += arrow[0] * step; n.y += arrow[1] * step; paint(n); ensureVisible(n); op({ t: 'upd', id: n.id, p: { x: n.x, y: n.y } }); }
+  else if (arrow && canMove(n)) { const C = cageOf(n); n.x += arrow[0] * step; n.y += arrow[1] * step; keepIn(n, C); paint(n); ensureVisible(n); op({ t: 'upd', id: n.id, p: { x: n.x, y: n.y } }); }
   else return;
   e.preventDefault(); e.stopPropagation();
 });
 addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { const open = ['bcast', 'vidAsk', 'tools'].find((id) => !$(id).classList.contains('hide')); if (open) { $(open).classList.add('hide'); e.preventDefault(); return; } }
+  if (e.key === 'Escape') { const open = ['fdel', 'bcast', 'vidAsk', 'tools'].find((id) => !$(id).classList.contains('hide')); if (open) { $(open).classList.add('hide'); e.preventDefault(); return; } }
   if (editing || !me || e.target.closest('input, textarea')) return;
   const n = notes.get(sel);
   if (e.key === 'Delete' || e.key === 'Backspace') { if (!$('del').disabled) { e.preventDefault(); remove(); } }
   else if (e.key === 'Enter' && n && !n.k && canEdit(n)) { e.preventDefault(); startEdit(n.id); }
-  else if (e.key === 'Escape') { setPlacing(false); setDraw(false); if (thread) closeThread(); else { select(null); selectLink(null); } }
+  else if (e.key === 'Escape') { setPlacing(false); setDraw(false); setFraming(false); if (thread) closeThread(); else { select(null); selectLink(null); } }
   else if ((e.key === 'n' || e.key === 'N') && !e.metaKey && !e.ctrlKey) setPlacing(!placing);
 });
 addEventListener('resize', () => { applyView(); keyboardMoved(); });
@@ -950,6 +1087,7 @@ $('file').addEventListener('change', () => { const f = $('file').files[0]; $('fi
 /* ---------- dock ---------- */
 function remove() {
   const n = notes.get(sel), l = links.get(selLink);
+  if (n && n.k === 'frame') return askFrameDelete(n.id);
   if (n && canEdit(n)) {
     // One stray tap should not lose real work: anything with content asks first.
     const what = n.k === 'img' ? 'image' : n.k === 'yt' ? 'video' : n.k === 'poll' ? 'poll panel' : 'note', extra = (n.cm || []).length || (n.votes || []).length;

@@ -309,3 +309,34 @@ body.ro .xbtn{display:none!important}
 /* The board handles every touch on a card itself (a card's text is a scroll area, which would otherwise let the browser claim the swipe). */
 #world,#world *{touch-action:none}
 .note textarea{touch-action:pan-y}
+
+/* ---------- art boards: named areas that sit behind the cards ---------- */
+.frame{position:absolute;left:0;top:0;z-index:-1;background:rgba(242,245,238,.06);outline:2px solid rgba(242,245,238,.5);pointer-events:none}
+.frame.locked{outline-color:#ffe066;background:rgba(255,224,102,.05)}
+.frame.sel{outline-width:4px;outline-color:var(--ink)}
+.frame.sel.locked{outline-color:#ffe066}
+.frame.temp{outline-style:dashed}
+.frame>*{position:absolute;pointer-events:auto;transform:scale(var(--inv,1))}
+.fname{left:-2px;bottom:100%;margin-bottom:7px;transform-origin:2px calc(100% + 7px);padding:3px 9px 4px;background:#10130f;color:var(--ink);border:2px solid var(--ink);
+  font-size:15px;font-weight:700;white-space:nowrap;max-width:420px;overflow:hidden;text-overflow:ellipsis}
+.frame.mine .fname{cursor:grab}
+.frame.sel .fname{background:var(--ink);color:#10130f}
+.fname input{width:240px;max-width:60vw;padding:2px 4px;font-size:16px;background:#000;color:var(--ink);border:2px solid var(--ink);border-radius:0;outline:0;-webkit-user-select:text;user-select:text}
+.flock{left:50%;top:-18px;margin-left:-18px;width:36px;height:36px;display:grid;place-items:center;background:#10130f;color:var(--ink);border:2px solid var(--ink);transform-origin:center}
+.flock svg{width:18px;height:18px;fill:currentColor;display:block}
+.frame.mine .flock{cursor:pointer}
+.frame.mine .flock:hover{background:var(--ink);color:#10130f}
+.frame.locked .flock{background:#ffe066;color:#10130f;border-color:#10130f}
+.fdx{right:-15px;top:-18px;width:36px;height:36px;display:none;place-items:center;background:var(--warn);color:#10130f;border:2px solid #10130f;font-size:19px;font-weight:700;cursor:pointer;
+  transform-origin:21px 18px;box-shadow:3px 3px 0 rgba(0,0,0,.5)}
+.fhandle{right:-12px;bottom:-12px;width:24px;height:24px;display:none;background:var(--ink);border:3px solid #10130f;cursor:nwse-resize;transform-origin:center}
+.frame.mine.sel .fdx{display:grid}
+.frame.mine.sel .fhandle{display:block}
+body.ro .fdx,body.ro .fhandle{display:none!important}
+body.framing #stage{cursor:crosshair!important}
+@media (pointer:coarse){
+  .flock,.fdx{width:44px;height:44px}.flock{top:-22px;margin-left:-22px}.fdx{right:-19px;top:-22px;transform-origin:25px 22px;font-size:23px}
+  .fhandle{width:32px;height:32px;right:-16px;bottom:-16px}
+  .fname{font-size:16px;padding:8px 12px 9px}
+  .fname::before,.fhandle::before{content:"";position:absolute;inset:-8px}
+}

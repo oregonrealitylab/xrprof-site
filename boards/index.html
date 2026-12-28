@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="board.css?v=8">
+<link rel="stylesheet" href="board.css?v=9">
 </head>
 <body>
 <div id="stage"><div id="world"><svg id="links" aria-hidden="true"></svg><svg id="ink" aria-hidden="true"></svg></div></div>
@@ -36,6 +36,7 @@
   <button id="add" class="btn solid" type="button">+ NOTE</button>
   <button id="imgBtn" class="btn" type="button">+ IMAGE</button>
   <button id="vidBtn" class="btn" type="button">+ VIDEO</button>
+  <button id="frameBtn" class="btn hide" type="button">+ ART BOARD</button>
   <button id="drawBtn" class="btn hide" type="button">DRAW</button>
   <button id="undoBtn" class="btn hide" type="button">UNDO</button>
   <div id="swatches" role="group" aria-label="Color"></div>
@@ -72,6 +73,7 @@
       <label class="tog"><input id="tLock" type="checkbox"> Lock the board (only you can change it)</label>
       <label class="tog"><input id="tDraw" type="checkbox"> Let everyone draw (off: only you)</label>
       <label class="tog"><input id="tVideo" type="checkbox"> Let everyone add YouTube videos (off: only you)</label>
+      <label class="tog"><input id="tFrame" type="checkbox"> Let everyone add art boards (off: only you)</label>
       <div class="row"><button id="tExport" class="btn" type="button">EXPORT AS IMAGE</button><button id="tClearInk" class="btn warn" type="button">ERASE ALL DRAWINGS</button></div>
     </section>
     <section>
@@ -110,6 +112,18 @@
   </form>
 </div>
 
+<div id="fdel" class="overlay hide">
+  <div class="box card" role="alertdialog" aria-modal="true" aria-labelledby="fdTitle" aria-describedby="fdText" style="width:min(440px,100%)">
+    <h1 id="fdTitle" style="font-size:22px">DELETE ART BOARD?</h1>
+    <p id="fdText"></p>
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <button id="fdOnly" class="big" type="button" style="font-size:16px">REMOVE THE ART BOARD ONLY</button>
+      <button id="fdAll" class="btn warn" type="button" style="padding:10px;font-size:15px;white-space:normal"></button>
+      <button id="fdCancel" class="btn" type="button" style="padding:10px">CANCEL</button>
+    </div>
+  </div>
+</div>
+
 <div id="bcast" class="overlay hide">
   <div class="box card" role="alertdialog" aria-modal="true" aria-labelledby="bFrom" aria-describedby="bText"><small id="bFrom">FROM YOUR INSTRUCTOR</small><p id="bText"></p><button id="bOk" class="big" type="button">GOT IT</button></div>
 </div>
@@ -133,7 +147,7 @@
   <div class="box card"><h1 id="msgTitle">LOADING</h1><p id="msgText">Finding your board...</p><button id="msgBtn" class="big" type="button" style="display:none">RELOAD</button></div>
 </div>
 
-<script src="pixelart.js?v=8"></script>
-<script src="board.js?v=8"></script>
+<script src="pixelart.js?v=9"></script>
+<script src="board.js?v=9"></script>
 </body>
 </html>
