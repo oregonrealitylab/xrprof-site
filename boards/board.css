@@ -213,3 +213,59 @@ body.admin .oi{cursor:pointer}
   #timer{top:calc(max(10px,env(safe-area-inset-top)) + 46px);font-size:24px}
   #polls{top:calc(max(10px,env(safe-area-inset-top)) + 96px)}
   #top .room{max-width:30vw}}
+
+/* ---------- upvote and edit buttons on each card ---------- */
+.note .vote{pointer-events:auto;cursor:pointer}
+.note:hover .vote,.note.sel .vote{display:flex}
+.note .vote:hover{background:var(--ink);color:#10130f;border-color:#10130f}
+.note.poll .vote{display:none!important}
+body.ro .note .vote{pointer-events:none}
+body.ro .note .vote:not(.on){display:none}
+.note .ebtn{gap:5px;font-size:12px;letter-spacing:.5px}
+.note.tn.own .ebtn{display:flex}
+
+/* ---------- keyboard focus ---------- */
+:focus-visible{outline:3px dashed #ffe066;outline-offset:2px}
+.note:focus-visible{outline:3px dashed #ffe066;outline-offset:5px}
+.field:focus-visible,.in:focus-visible{outline:0}
+
+/* ---------- touch screens: bigger targets ---------- */
+@media (pointer:coarse){
+  .note .badge::before,.port::before,.note .handle::before{content:"";position:absolute;inset:-10px}
+  .note .vote{top:-20px;right:-14px;padding:7px 10px 7px 9px}
+  .btn{min-height:44px}
+  #swatches button{width:34px;height:34px}
+  .x,#zoom button{width:44px;height:44px}
+  #who button,button.chip{min-height:40px;font-size:14px}
+  div.chip{font-size:14px;padding:9px 8px}
+  .pv .opt{min-height:48px;align-items:center;font-size:16px}
+  .oi{min-height:44px;align-items:center;font-size:16px}
+  .oi i{width:20px;height:20px;line-height:16px;font-size:14px}
+  #tList .c b button{padding:10px 8px;font-size:14px}
+  #tools .tog{min-height:44px;margin-bottom:2px}
+  #tools .tog input{width:24px;height:24px;flex:none}
+}
+
+/* ---------- phones: panels become bottom sheets that stay above the keyboard ---------- */
+.panel>div{min-height:0}
+@media (max-width:640px){
+  #outline,#polls,#thread{left:8px;right:8px;width:auto;top:auto;transform:none;z-index:57;
+    bottom:calc(max(8px,env(safe-area-inset-bottom)) + var(--kb,0px));max-height:calc(100vh - var(--kb,0px) - 70px)}
+  #outline,#polls{height:auto;max-height:min(60vh,calc(100vh - var(--kb,0px) - 70px))}
+  #thread{height:min(62vh,460px)}
+  #timer{left:auto;right:max(10px,env(safe-area-inset-right));transform:none;top:calc(max(10px,env(safe-area-inset-top)) + 52px);font-size:22px;padding:2px 10px 4px}
+  #timer.done{font-size:15px;padding:7px 8px;letter-spacing:1px}
+  #hint{bottom:calc(max(10px,env(safe-area-inset-bottom)) + 122px)}
+  #zoom{bottom:calc(max(10px,env(safe-area-inset-bottom)) + 122px)!important}
+  .overlay{padding-bottom:calc(20px + var(--kb,0px))}
+  .pv small,.pf,#tBy,#tools small,.note .by{font-size:13px}
+  #top{max-width:calc(100vw - 136px)}
+  #top .room{max-width:22vw}
+}
+
+/* ---------- people who ask for less motion ---------- */
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* the author label sits beside the EDIT button, not under it */
+.note .by{left:62px}
+@media (pointer:coarse){.note .by{left:86px}}

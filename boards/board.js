@@ -15,6 +15,7 @@ const SHAPES = [
   ['ghost',  ['..#####..','.#######.','##.###.##','##.###.##','#########','#########','#########','#.##.##.#','.........']],
   ['bolt',   ['....###..','...###...','..###....','.######..','...###...','..###....','.###.....','.#.......','.........']],
 ];
+const SWATCH_NAMES = ['Yellow', 'Orange', 'Pink', 'Purple', 'Blue', 'Mint', 'Green', 'White'];
 const COLOR_NAMES = ['red','orange','yellow','green','mint','blue','indigo','purple','pink','white'];
 const MAX_NAME = 8, MAX_TEXT = 200, MIN = 90, MAX = 520, MIN_IMG = 60, MAX_IMG = 900, MAX_COMMENTS = 50;
 const VID_BAR = 34, MIN_VID = 200;
@@ -114,7 +115,9 @@ function paint(n) {
     else { el.classList.add('tn'); el.append(mk('div', 'txt')); }
     const vote = mk('div', 'badge vote'); vote.innerHTML = UP + '<span></span>';
     const cbtn = mk('div', 'badge cbtn'); cbtn.innerHTML = BUBBLE + '<span></span>'; cbtn.setAttribute('role', 'button');
-    const ebtn = mk('div', 'badge ebtn'); ebtn.innerHTML = PENCIL; ebtn.setAttribute('role', 'button'); ebtn.setAttribute('aria-label', 'Edit note');
+    const ebtn = mk('div', 'badge ebtn'); ebtn.innerHTML = PENCIL + '<span>EDIT</span>'; ebtn.setAttribute('role', 'button'); ebtn.setAttribute('aria-label', 'Edit this note');
+    vote.setAttribute('role', 'button'); el.tabIndex = 0; el.setAttribute('role', 'group');
+    [vote, cbtn, ebtn, el.querySelector('.vplay')].forEach((b) => { if (b) b.tabIndex = 0; });
     el.append(vote, cbtn, ebtn, mk('div', 'by'), mk('div', 'handle'));
     for (let s = 0; s < 4; s++) { const p = mk('div', 'port p' + s); p.dataset.s = s; el.append(p); }
     world.append(el); els.set(n.id, el); el.style.zIndex = ++ztop;
@@ -131,15 +134,16 @@ function paint(n) {
     if (editing !== n.id) el.querySelector('.txt').textContent = n.text;
   }
   place(n);
-  el.classList.toggle('mine', canEdit(n)); el.classList.toggle('sel', sel === n.id);
+  el.classList.toggle('mine', canEdit(n)); el.classList.toggle('own', isMine(n) && canWrite()); el.classList.toggle('sel', sel === n.id);
   el.querySelector('.by').textContent = (n.k === 'poll' ? 'poll by ' : 'by ') + (isMine(n) ? n.by.name + ' (you)' : n.by.name);
   const v = el.querySelector('.vote'), count = (n.votes || []).length;
   v.classList.toggle('on', count > 0); v.classList.toggle('mine', !!me && (n.votes || []).includes(me.uid));
   v.lastChild.textContent = count;
+  v.setAttribute('aria-label', (me && (n.votes || []).includes(me.uid) ? 'Remove your upvote, ' : 'Upvote, ') + count + ' so far'); v.setAttribute('aria-pressed', !!me && (n.votes || []).includes(me.uid) ? 'true' : 'false');
   const c = el.querySelector('.cbtn'), cc = (n.cm || []).length;
   c.classList.toggle('has', cc > 0); c.lastChild.textContent = cc || '';
   c.setAttribute('aria-label', cc ? cc + ' comments, open thread' : 'Add a comment');
-  el.setAttribute('aria-label', (n.k === 'img' ? 'Image' : n.k === 'yt' ? 'Video: ' + n.title : n.k === 'poll' ? 'Poll results' : 'Note') + ' by ' + n.by.name + ', ' + count + ' upvotes, ' + cc + ' comments');
+  el.setAttribute('aria-label', (n.k === 'img' ? 'Image' : n.k === 'yt' ? 'Video: ' + n.title : n.k === 'poll' ? 'Poll results: ' + n.q : 'Note') + ' by ' + n.by.name + (!n.k && n.text ? ': ' + n.text : '') + '. ' + count + ' upvotes, ' + cc + ' comments.');
 }
 function drop(id) {
   const el = els.get(id); if (el) el.remove(); els.delete(id); notes.delete(id);
@@ -240,7 +244,7 @@ function startEdit(id) {
   el.querySelector('.txt').style.visibility = 'hidden'; el.insertBefore(ta, el.firstChild);
   ta.addEventListener('blur', endEdit);
   ta.addEventListener('keydown', (e) => { if (e.key === 'Escape' || (e.key === 'Enter' && (e.metaKey || e.ctrlKey))) ta.blur(); e.stopPropagation(); });
-  ta.focus({ preventScroll: true });
+  ta.focus({ preventScroll: true }); ensureVisible(n);
 }
 function endEdit() {
   const id = editing; if (!id) return; editing = null;
@@ -258,6 +262,21 @@ function vote(id) {
   const v = els.get(id).querySelector('.vote'); v.classList.remove('pop'); void v.offsetWidth; v.classList.add('pop');
   op({ t: 'vote', id });
 }
+// Pans just enough that a card sits inside the part of the screen that is actually visible
+// (below the top bar, above the bottom bar or the on-screen keyboard).
+function ensureVisible(n) {
+  if (!n) return;
+  const vv = window.visualViewport, kb = keyboardInset(), top = (vv ? vv.offsetTop : 0) + 64, bottom = (vv ? vv.offsetTop + vv.height : innerHeight) - (kb ? 14 : 130), left = 14, right = innerWidth - 14;
+  const x0 = n.x * view.s + view.x, y0 = n.y * view.s + view.y, x1 = x0 + n.w * view.s, y1 = y0 + hOf(n) * view.s;
+  let dx = 0, dy = 0;
+  if (x1 - x0 > right - left || x0 < left) dx = left - x0; else if (x1 > right) dx = right - x1;
+  if (y1 - y0 > bottom - top || y0 < top) dy = top - y0; else if (y1 > bottom) dy = bottom - y1;
+  if (dx || dy) { view.x += dx; view.y += dy; applyView(); }
+}
+function keyboardInset() { const vv = window.visualViewport; const k = vv ? innerHeight - vv.height - vv.offsetTop : 0; return k > 80 ? Math.round(k) : 0; }
+function keyboardMoved() { document.documentElement.style.setProperty('--kb', keyboardInset() + 'px'); if (editing) ensureVisible(notes.get(editing)); }
+if (window.visualViewport) { visualViewport.addEventListener('resize', keyboardMoved); visualViewport.addEventListener('scroll', keyboardMoved); }
+
 function setPlacing(on) {
   placing = on && canWrite(); if (placing) setDraw(false);
   document.body.classList.toggle('placing', placing);
@@ -501,7 +520,7 @@ function syncTools(fresh) {
     d.append(row); box.append(d);
   });
 }
-$('toolsBtn').addEventListener('click', () => { syncTools(true); $('tools').classList.remove('hide'); });
+$('toolsBtn').addEventListener('click', () => { syncTools(true); $('tools').classList.remove('hide'); $('xTools').focus(); });
 $('xTools').addEventListener('click', () => $('tools').classList.add('hide'));
 $('tools').addEventListener('pointerdown', (e) => { if (e.target === $('tools')) $('tools').classList.add('hide'); });
 $('tLock').addEventListener('change', () => op({ t: 'set', k: 'locked', v: $('tLock').checked }));
@@ -680,7 +699,7 @@ function handle(m, first) {
       });
       if (first && m.st.polls.some((p) => p.status === 'live')) pollsOpen = true;
       applyState(m.st); roster();
-      if (first) { fitAll(); hint(st.archived ? 'This board is archived. You can look, but not change it.' : 'You are the ' + COLOR_NAMES[me.color] + ' ' + SHAPES[me.shape][0] + '. Double-tap a note to upvote it.', 6000); }
+      if (first) { fitAll(); if (innerWidth < 700 && view.s < 0.5) zoomAt(innerWidth / 2, (innerHeight - 90) / 2, 0.5 / view.s); hint(st.archived ? 'This board is archived. You can look, but not change it.' : 'You are the ' + COLOR_NAMES[me.color] + ' ' + SHAPES[me.shape][0] + '. To upvote, tap a note and then its arrow, or double-tap it.', 7000); }
       clearInterval(pingTimer); pingTimer = setInterval(() => { if (online) ws.send('ping'); }, 25000);
       break;
     }
@@ -706,7 +725,7 @@ function handle(m, first) {
     case 'sclear': [...strokes.keys()].forEach(dropStroke); break;
     case 'bcast':
       if (me.admin) { hint('Sent to everyone: ' + m.text, 5000); break; }
-      $('bFrom').textContent = 'FROM YOUR INSTRUCTOR'; $('bText').textContent = m.text; $('bcast').classList.remove('hide'); break;
+      $('bFrom').textContent = 'FROM YOUR INSTRUCTOR'; $('bText').textContent = m.text; $('bcast').classList.remove('hide'); $('bOk').focus(); break;
     case 'reset': [...notes.keys()].forEach(drop); [...links.keys()].forEach(dropLink); [...strokes.keys()].forEach(dropStroke); hint('Your instructor cleared the board', 4000); break;
     case 'gone': removed(); break;
   }
@@ -739,6 +758,7 @@ stage.addEventListener('pointerdown', (e) => {
   else if (lk && lk.getAttribute('data-id')) { gesture = null; selectLink(lk.getAttribute('data-id')); }
   else if (n && t.closest('.cbtn')) gesture = Object.assign(base, { type: 'cbtn' });
   else if (n && t.closest('.ebtn')) gesture = Object.assign(base, { type: 'ebtn' });
+  else if (n && t.closest('.vote')) { select(n.id); gesture = Object.assign(base, { type: 'vbtn' }); }
   else if (n && t.closest('.vplay')) { select(n.id); gesture = Object.assign(base, { type: 'vplay' }); }
   else if (n && t.closest('.vstop')) gesture = Object.assign(base, { type: 'vstop' });
   else if (n && t.closest('.port') && canWrite()) {
@@ -769,7 +789,7 @@ stage.addEventListener('pointermove', (e) => {
   }
   if (!g.moved && Math.hypot(dx, dy) < (e.pointerType === 'mouse' ? 4 : 9)) return;
   g.moved = true;
-  if (g.type === 'cbtn' || g.type === 'ebtn' || g.type === 'vplay' || g.type === 'vstop') return;
+  if (g.type === 'cbtn' || g.type === 'ebtn' || g.type === 'vbtn' || g.type === 'vplay' || g.type === 'vstop') return;
   if (g.type === 'pan') { view.x = g.vx + dx; view.y = g.vy + dy; return later(); }
   if (g.type === 'link') {
     const A = notes.get(g.from.n); if (!A) return;
@@ -816,6 +836,7 @@ function up(e) {
   if (e.type === 'pointercancel') return;
   if (g.type === 'cbtn') { lastTap = null; openThread(g.n.id); }
   else if (g.type === 'ebtn') { lastTap = null; select(g.n.id); startEdit(g.n.id); }
+  else if (g.type === 'vbtn') { lastTap = null; vote(g.n.id); }
   else if (g.type === 'vplay') { lastTap = null; playVideo(g.n.id); }
   else if (g.type === 'vstop') { lastTap = null; stopVideo(g.n.id); }
   else if (g.n && (g.type === 'drag' || g.type === 'pan')) {
@@ -825,6 +846,10 @@ function up(e) {
   } else lastTap = null;
 }
 stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
+// A press on the board must not move keyboard focus onto a card's buttons (on phones that would close a note
+// the moment it opens for editing). It does put away a text box that is open elsewhere, such as the comment box.
+stage.addEventListener('mousedown', (e) => { if (!e.target.closest('textarea')) e.preventDefault(); });
+stage.addEventListener('pointerdown', (e) => { const a = document.activeElement; if (a && a !== document.body && a.matches('input, textarea') && !e.target.closest('textarea') && !stage.contains(a)) a.blur(); }, true);
 stage.addEventListener('dblclick', (e) => e.preventDefault());
 stage.addEventListener('wheel', (e) => {
   if (e.target.closest('textarea')) return;
@@ -835,7 +860,25 @@ stage.addEventListener('wheel', (e) => {
   if (me) sendCursor(e.clientX, e.clientY);
 }, { passive: false });
 ['gesturestart', 'gesturechange'].forEach((t) => document.addEventListener(t, (e) => e.preventDefault()));
+world.addEventListener('focusin', (e) => { const el = e.target.closest('.note'); if (el && e.target === el && me && !gesture) { select(el.dataset.id); ensureVisible(notes.get(el.dataset.id)); } });
+world.addEventListener('keydown', (e) => {
+  if (!me || e.target.closest('textarea')) return;
+  const el = e.target.closest('.note'), n = el && notes.get(el.dataset.id); if (!n) return;
+  const go = e.key === 'Enter' || e.key === ' ', step = e.shiftKey ? 50 : 10, arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  if (go && e.target.closest('.cbtn')) openThread(n.id);
+  else if (go && e.target.closest('.ebtn')) { select(n.id); startEdit(n.id); }
+  else if (go && e.target.closest('.vote')) vote(n.id);
+  else if (go && e.target.closest('.vplay')) playVideo(n.id);
+  else if (e.target !== el) return;
+  else if (go) { select(n.id); if (!n.k && canEdit(n)) startEdit(n.id); else if (n.k === 'yt') playVideo(n.id); else openThread(n.id); }
+  else if (e.key === 'u' || e.key === 'U') vote(n.id);
+  else if (e.key === 'c' || e.key === 'C') openThread(n.id);
+  else if (arrow && canMove(n)) { n.x += arrow[0] * step; n.y += arrow[1] * step; paint(n); ensureVisible(n); op({ t: 'upd', id: n.id, p: { x: n.x, y: n.y } }); }
+  else return;
+  e.preventDefault(); e.stopPropagation();
+});
 addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { const open = ['bcast', 'vidAsk', 'tools'].find((id) => !$(id).classList.contains('hide')); if (open) { $(open).classList.add('hide'); e.preventDefault(); return; } }
   if (editing || !me || e.target.closest('input, textarea')) return;
   const n = notes.get(sel);
   if (e.key === 'Delete' || e.key === 'Backspace') { if (!$('del').disabled) { e.preventDefault(); remove(); } }
@@ -843,7 +886,7 @@ addEventListener('keydown', (e) => {
   else if (e.key === 'Escape') { setPlacing(false); setDraw(false); if (thread) closeThread(); else { select(null); selectLink(null); } }
   else if ((e.key === 'n' || e.key === 'N') && !e.metaKey && !e.ctrlKey) setPlacing(!placing);
 });
-addEventListener('resize', applyView);
+addEventListener('resize', () => { applyView(); keyboardMoved(); });
 
 /* ---------- images: paste, drop, pick ---------- */
 const isImage = (f) => f && /^image\//.test(f.type);
@@ -871,11 +914,16 @@ $('file').addEventListener('change', () => { const f = $('file').files[0]; $('fi
 /* ---------- dock ---------- */
 function remove() {
   const n = notes.get(sel), l = links.get(selLink);
-  if (n && canEdit(n)) { const id = n.id; drop(id); op({ t: 'del', id }); }
+  if (n && canEdit(n)) {
+    // One stray tap should not lose real work: anything with content asks first.
+    const what = n.k === 'img' ? 'image' : n.k === 'yt' ? 'video' : n.k === 'poll' ? 'poll panel' : 'note', extra = (n.cm || []).length || (n.votes || []).length;
+    if ((n.k || n.text || extra) && !confirm('Delete this ' + what + (extra ? ' and its comments and upvotes' : '') + '? This cannot be undone.')) return;
+    const id = n.id; drop(id); op({ t: 'del', id });
+  }
   else if (l && canWrite() && (me.admin || l.by.uid === me.uid)) { const id = l.id; dropLink(id); op({ t: 'ldel', id }); }
 }
 NOTE_COLORS.forEach((c, i) => {
-  const b = document.createElement('button'); b.type = 'button'; b.style.background = c; b.setAttribute('aria-label', 'Color ' + (i + 1));
+  const b = document.createElement('button'); b.type = 'button'; b.style.background = c; b.setAttribute('aria-label', SWATCH_NAMES[i]); b.title = SWATCH_NAMES[i];
   b.addEventListener('click', () => setColor(i, true)); $('swatches').append(b);
 });
 $('add').addEventListener('click', () => setPlacing(!placing));

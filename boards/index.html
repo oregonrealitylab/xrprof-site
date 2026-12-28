@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="board.css?v=6">
+<link rel="stylesheet" href="board.css?v=7">
 </head>
 <body>
 <div id="stage"><div id="world"><svg id="links" aria-hidden="true"></svg><svg id="ink" aria-hidden="true"></svg></div></div>
@@ -26,12 +26,12 @@
   <button id="outBtn" class="box chip hide" type="button">OUTLINE</button>
   <button id="pollBtn" class="box chip alert hide" type="button">POLL</button>
   <div id="lockChip" class="box chip alert hide"></div>
-  <div id="status" class="box chip hide"></div>
+  <div id="status" class="box chip hide" role="status"></div>
 </div>
 <div id="timer" class="hud box" role="timer" aria-live="off"></div>
 <div id="who" class="hud"><button id="whoBtn" type="button" aria-expanded="false">0 here</button><div id="roster" class="box"></div></div>
 <div id="zoom" class="hud box"><button id="zin" type="button" aria-label="Zoom in">+</button><button id="zout" type="button" aria-label="Zoom out">&minus;</button><button id="zfit" type="button" aria-label="Show everything" style="font-size:14px">ALL</button></div>
-<div id="hint" class="hud box"></div>
+<div id="hint" class="hud box" role="status" aria-live="polite"></div>
 <div id="dock" class="hud box">
   <button id="add" class="btn solid" type="button">+ NOTE</button>
   <button id="imgBtn" class="btn" type="button">+ IMAGE</button>
@@ -65,7 +65,7 @@
 </aside>
 
 <div id="tools" class="overlay hide">
-  <div class="box card">
+  <div class="box card" role="dialog" aria-modal="true" aria-label="Instructor tools">
     <header><span>Instructor tools</span><button id="xTools" class="x" type="button" aria-label="Close tools">X</button></header>
     <section>
       <h3>BOARD</h3>
@@ -101,7 +101,7 @@
 </div>
 
 <div id="vidAsk" class="overlay hide">
-  <form class="box card" id="vidForm" autocomplete="off">
+  <form class="box card" id="vidForm" autocomplete="off" role="dialog" aria-modal="true" aria-label="Add a video">
     <h1 style="font-size:24px">ADD A VIDEO</h1>
     <p>Paste a YouTube link. Everyone sees the same preview, and each person presses play for themselves.</p>
     <input id="vidUrl" class="field" style="font-size:16px;text-align:left" placeholder="https://www.youtube.com/watch?v=..." aria-label="YouTube link" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false">
@@ -111,7 +111,7 @@
 </div>
 
 <div id="bcast" class="overlay hide">
-  <div class="box card"><small id="bFrom">FROM YOUR INSTRUCTOR</small><p id="bText"></p><button id="bOk" class="big" type="button">GOT IT</button></div>
+  <div class="box card" role="alertdialog" aria-modal="true" aria-labelledby="bFrom" aria-describedby="bText"><small id="bFrom">FROM YOUR INSTRUCTOR</small><p id="bText"></p><button id="bOk" class="big" type="button">GOT IT</button></div>
 </div>
 
 <div id="join" class="overlay hide">
@@ -133,7 +133,7 @@
   <div class="box card"><h1 id="msgTitle">LOADING</h1><p id="msgText">Finding your board...</p><button id="msgBtn" class="big" type="button" style="display:none">RELOAD</button></div>
 </div>
 
-<script src="pixelart.js?v=6"></script>
-<script src="board.js?v=6"></script>
+<script src="pixelart.js?v=7"></script>
+<script src="board.js?v=7"></script>
 </body>
 </html>
