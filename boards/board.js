@@ -57,6 +57,7 @@ let ws = null, online = false, retry = 0, queue = [], pingTimer = 0, dead = fals
 let info = null, token = '', skew = 0, pollsOpen = false, lastMouse = null;
 let st = { locked: false, archived: false, drawAll: false, videoAll: true, frameAll: false, timer: null, outline: [], polls: [] };
 let framing = false;
+const practice = new Set(); // ids of tutorial practice items: shown only here, never sent
 const canWrite = () => !!me && !st.archived && (me.admin || !st.locked);
 const canDraw = () => canWrite() && (me.admin || st.drawAll);
 const canFrame = () => canWrite() && (me.admin || !!st.frameAll);
@@ -79,7 +80,7 @@ function later(n) {
 }
 function zoomAt(sx, sy, f) {
   const s = clamp(view.s * f, 0.2, 3), k = s / view.s;
-  view.x = sx - (sx - view.x) * k; view.y = sy - (sy - view.y) * k; view.s = s; later();
+  view.x = sx - (sx - view.x) * k; view.y = sy - (sy - view.y) * k; view.s = s; later(); if (k !== 1) tutSaw('zoom');
 }
 function bounds() {
   let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
@@ -145,7 +146,8 @@ function paint(n) {
   }
   place(n);
   el.classList.toggle('mine', canEdit(n)); el.classList.toggle('own', isMine(n) && canWrite()); el.classList.toggle('sel', sel === n.id);
-  el.querySelector('.by').textContent = (n.k === 'poll' ? 'poll by ' : 'by ') + (isMine(n) ? n.by.name + ' (you)' : n.by.name);
+  el.classList.toggle('practice', practice.has(n.id));
+  el.querySelector('.by').textContent = practice.has(n.id) ? (isMine(n) ? 'practice note: only you can see it' : 'practice note from the guide') : (n.k === 'poll' ? 'poll by ' : 'by ') + (isMine(n) ? n.by.name + ' (you)' : n.by.name);
   const v = el.querySelector('.vote'), count = (n.votes || []).length;
   v.classList.toggle('on', count > 0); v.classList.toggle('mine', !!me && (n.votes || []).includes(me.uid));
   v.lastChild.textContent = count;
@@ -194,11 +196,12 @@ function syncDock() {
 function setColor(i, apply) {
   noteColor = i; store.set('xrb:color', i);
   const n = notes.get(sel);
-  if (apply && n && !n.k && canEdit(n) && n.c !== i) { n.c = i; paint(n); if (thread === n.id) renderThread(); op({ t: 'upd', id: n.id, p: { c: i } }); }
+  if (apply && n && !n.k && canEdit(n) && n.c !== i) { n.c = i; tutSaw('color', n.id); paint(n); if (thread === n.id) renderThread(); op({ t: 'upd', id: n.id, p: { c: i } }); }
   syncDock();
 }
 function addNote(wx, wy) {
   const n = { id: rid(12), x: Math.round(wx - 90), y: Math.round(wy - 90), w: 180, h: 180, c: noteColor, text: '', by: { uid: me.uid, name: me.name }, votes: [], cm: [] };
+  if (tut.on) practice.add(n.id);
   notes.set(n.id, n); paint(n); op({ t: 'add', note: n });
   setPlacing(false); select(n.id); startEdit(n.id);
 }
@@ -277,13 +280,13 @@ function endEdit() {
   const ta = el.querySelector('textarea'); if (!ta) return;
   const text = ta.value.slice(0, MAX_TEXT); ta.remove(); el.querySelector('.txt').style.visibility = '';
   window.scrollTo(0, 0);
-  if (n && text !== n.text && canEdit(n)) { n.text = text; op({ t: 'upd', id, p: { text } }); }
+  if (n && text !== n.text && canEdit(n)) { n.text = text; op({ t: 'upd', id, p: { text } }); tutSaw('text', id); }
   if (n) { paint(n); if (thread === id) renderThread(); }
 }
 function vote(id) {
   const n = notes.get(id); if (!n || n.k === 'poll' || n.k === 'frame' || !canWrite()) return;
   const i = n.votes.indexOf(me.uid); if (i >= 0) n.votes.splice(i, 1); else n.votes.push(me.uid);
-  paint(n);
+  paint(n); tutSaw('vote', id);
   const v = els.get(id).querySelector('.vote'); v.classList.remove('pop'); void v.offsetWidth; v.classList.add('pop');
   op({ t: 'vote', id });
 }
@@ -486,7 +489,7 @@ $('tForm').addEventListener('submit', (e) => {
   n.cm = n.cm || [];
   if (n.cm.length >= MAX_COMMENTS) return hint('This has reached ' + MAX_COMMENTS + ' comments', 3000);
   const c = { id: rid(10), text, by: { uid: me.uid, name: me.name }, t: Date.now() };
-  n.cm.push(c); $('cIn').value = ''; paint(n); renderThread(true); op({ t: 'cmt', id: n.id, c });
+  n.cm.push(c); $('cIn').value = ''; paint(n); renderThread(true); op({ t: 'cmt', id: n.id, c }); tutSaw('comment', n.id);
 });
 
 /* ---------- cursors and people ---------- */
@@ -558,6 +561,7 @@ function applyState(s) {
   if (!w) { if (editing) endEdit(); setPlacing(false); }
   if (drawMode && !canDraw()) setDraw(false);
   if (framing && !canFrame()) setFraming(false);
+  if (tut.on && !w) { tutEnd(); hint('The board was locked, so the tutorial ended', 4000); }
   const chip = $('lockChip'); chip.textContent = st.archived ? 'ARCHIVED \u00b7 READ-ONLY' : 'LOCKED'; chip.classList.toggle('hide', !(st.archived || st.locked));
   $('toolsBtn').classList.toggle('hide', !(me && me.admin) || st.archived);
   notes.forEach(paint); syncDock(); tick(); renderOutline();
@@ -733,6 +737,68 @@ async function exportImage() {
 }
 window.__board = { exportImage, state: () => st, notes: () => [...notes.values()] }; // handy for testing
 
+/* ---------- tutorial ---------- */
+// A click-through guide that waits for the person to actually do each thing. Notes made with + NOTE while it
+// runs are practice notes: they exist only on this device, are never sent, and vanish when the tutorial ends.
+const tut = { on: false, i: 0, timer: 0 };
+const touchy = matchMedia('(pointer:coarse)').matches;
+const myPractice = () => [...practice].map((id) => notes.get(id)).find((n) => n && !n.k && isMine(n));
+const guideNote = () => [...practice].map((id) => notes.get(id)).find((n) => n && n.by.uid === 'guide');
+function addGuideNote() {
+  if (guideNote()) return;
+  const m = myPractice(), c = toWorld(innerWidth / 2, innerHeight / 2), x = m ? m.x + (touchy ? 0 : 240) : c.x + 60, y = m ? m.y + (touchy ? 220 : 0) : c.y - 60;
+  const n = { id: rid(12), x: Math.round(x), y: Math.round(y), w: 180, h: 180, c: 4, text: 'Hi! I am a practice note from the guide. Try things on me.', by: { uid: 'guide', name: 'Guide' }, votes: [], cm: [] };
+  practice.add(n.id); notes.set(n.id, n); paint(n); ensureVisible(n);
+}
+const TUT = [
+  { text: () => 'Welcome! This short tour shows the basics, and you learn by doing. Notes you add with + NOTE during the tour are practice notes: only you see them, and they disappear when the tour ends.', next: 'START' },
+  { text: () => (touchy ? 'Move around: drag an empty part of the board with one finger.' : 'Move around: drag an empty part of the board.'), on: 'pan' },
+  { text: () => (touchy ? 'Zoom: pinch with two fingers, or use the + and \u2212 buttons.' : 'Zoom: scroll the mouse wheel, pinch on a trackpad, or use the + and \u2212 buttons.'), on: 'zoom', hi: () => [$('zoom')] },
+  { text: () => 'Add a note: press + NOTE, then ' + (touchy ? 'tap' : 'click') + ' the board where you want it. Type a few words, then ' + (touchy ? 'tap' : 'click') + ' outside the note to save.', on: 'text', ok: (id) => practice.has(id) && !!notes.get(id).text, hi: () => [$('add')] },
+  { text: () => 'Color: with your note selected, pick a different color from the bar.', on: 'color', ok: (id) => practice.has(id), need: true, hi: () => [$('swatches')], enter: () => { const m = myPractice(); if (m) select(m.id); } },
+  { text: () => 'Move it: drag your note to a new spot.', on: 'moved', ok: (id) => practice.has(id) && isMine(notes.get(id)), need: true, hi: () => [els.get((myPractice() || {}).id)] },
+  { text: () => 'Edit: press EDIT on your note, change the words, then ' + (touchy ? 'tap' : 'click') + ' outside it.', on: 'text', ok: (id) => practice.has(id), need: true, hi: () => { const e = els.get((myPractice() || {}).id); return [e && e.querySelector('.ebtn')]; } },
+  { text: () => 'Upvote: ' + (touchy ? 'tap the blue practice note, then tap its arrow. Double-tapping a note works too.' : 'hover over the blue practice note and click its arrow. Double-clicking a note works too.'), on: 'vote', ok: (id) => practice.has(id), enter: addGuideNote, hi: () => [els.get((guideNote() || {}).id)] },
+  { text: () => 'Comment: ' + (touchy ? 'tap' : 'click') + ' the speech bubble on the blue practice note, type a comment and press SEND.', on: 'comment', ok: (id) => practice.has(id), enter: addGuideNote, hi: () => { const e = els.get((guideNote() || {}).id); return [e && e.querySelector('.cbtn')]; } },
+  { text: () => 'Connect: ' + (touchy ? 'tap your note, then drag from one of the dots on its edge' : 'hover over your note and drag from one of the dots on its edge') + ' to the blue practice note.', on: 'link', ok: (a, b) => practice.has(a) || practice.has(b), need: true, enter: () => { addGuideNote(); if (thread) closeThread(); }, hi: () => [els.get((myPractice() || {}).id)] },
+  { text: () => 'Delete: ' + (touchy ? 'tap your note and press the pink X' : 'hover over your note and click the pink X') + '. On the real board, only you and your instructor can delete your notes.', on: 'deleted', ok: (id) => practice.has(id), need: true, hi: () => { const e = els.get((myPractice() || {}).id); return [e, e && e.querySelector('.xbtn')]; }, enter: () => { const m = myPractice(); if (m) select(m.id); } },
+  { text: () => 'That is the core of it. You can also add pictures (+ IMAGE, paste, or drop a file) and YouTube links (+ VIDEO). When your instructor starts a timer, a poll or a session outline, it appears at the top of the board. Have fun!', next: 'FINISH' },
+];
+function tutShow(done) {
+  document.querySelectorAll('.tut-hi').forEach((e) => e.classList.remove('tut-hi'));
+  const s = TUT[tut.i], last = tut.i === TUT.length - 1;
+  $('tutStep').textContent = tut.i === 0 ? 'TUTORIAL' : last ? 'TUTORIAL \u00b7 DONE' : 'TUTORIAL \u00b7 STEP ' + tut.i + ' OF ' + (TUT.length - 2);
+  $('tutText').textContent = done ? 'Nice! You did it.' : s.text(); $('tutText').classList.toggle('done', !!done);
+  $('tutNext').textContent = s.next || 'NEXT'; $('tutNext').classList.toggle('hide', !s.next || !!done); $('tutSkip').classList.toggle('hide', !!s.next || !!done);
+  if (!done && s.hi) s.hi().forEach((e) => { if (e) e.classList.add('tut-hi'); });
+}
+function tutGo(i) {
+  clearTimeout(tut.timer);
+  if (i >= TUT.length) return tutEnd();
+  if (TUT[i].need && !myPractice()) i = 3; // those steps need a practice note of your own, so make one first
+  tut.i = i; if (TUT[i].enter) TUT[i].enter(); tutShow(false);
+}
+function tutSaw(what, a, b) { // called from the real actions above
+  if (!tut.on) return; const s = TUT[tut.i];
+  if (s.on !== what || (s.ok && !s.ok(a, b))) return;
+  tutShow(true); clearTimeout(tut.timer); tut.timer = setTimeout(() => tutGo(tut.i + 1), 1100);
+}
+function tutStart() {
+  if (!canWrite()) return hint('The tutorial needs an unlocked board. Try again when your instructor unlocks it.', 5000);
+  setPlacing(false); setDraw(false); setFraming(false); if (thread) closeThread(); pollsOpen = false; renderPolls();
+  tut.on = true; store.set('xrb:tutSeen', 1); $('tut').classList.remove('hide'); $('tutBtn').classList.add('hide'); tutGo(0); $('tutNext').focus({ preventScroll: true });
+}
+function tutEnd() {
+  clearTimeout(tut.timer); tut.on = false; $('tut').classList.add('hide'); $('tutBtn').classList.toggle('hide', !me);
+  document.querySelectorAll('.tut-hi').forEach((e) => e.classList.remove('tut-hi'));
+  if (editing && practice.has(editing)) endEdit();
+  [...practice].forEach((id) => { if (notes.has(id)) drop(id); else if (links.has(id)) dropLink(id); }); practice.clear(); setPlacing(false);
+}
+$('tutBtn').addEventListener('click', tutStart);
+$('tutExit').addEventListener('click', tutEnd);
+$('tutNext').addEventListener('click', () => tutGo(tut.i + 1));
+$('tutSkip').addEventListener('click', () => tutGo(tut.i + 1));
+
 /* ---------- access ---------- */
 const fresh = (k) => { const a = store.get(k); return a && a.e > Date.now() && typeof a.t === 'string' ? a.t : ''; };
 async function ask(t) {
@@ -768,7 +834,12 @@ function showJoin(needPw, note) {
 
 /* ---------- connection ---------- */
 function status(text) { const s = $('status'); s.textContent = text || ''; s.classList.toggle('hide', !text); }
-function op(m) { if (online) ws.send(JSON.stringify(m)); else if (!m.live) { queue.push(m); if (queue.length > 300) queue.shift(); } }
+function op(m) {
+  if (practice.size) { // tutorial practice items stay on this device
+    const ids = [m.id, m.note && m.note.id, m.l && m.l.a && m.l.a.n, m.l && m.l.b && m.l.b.n];
+    if (ids.some((i) => i && practice.has(i))) { if (m.t === 'link') practice.add(m.l.id); return; }
+  }
+  if (online) ws.send(JSON.stringify(m)); else if (!m.live) { queue.push(m); if (queue.length > 300) queue.shift(); } }
 async function connect(first, assign) {
   if (dead) return;
   if (!first) {
@@ -800,8 +871,8 @@ function handle(m, first) {
       setMyCursor();
       [...users.keys()].forEach(removeUser); m.users.forEach(addUser);
       const keepEditing = editing;
-      [...notes.keys()].forEach((id) => { if (!m.notes.some((n) => n.id === id) && id !== keepEditing) drop(id); });
-      [...links.keys()].forEach(dropLink); [...strokes.keys()].forEach(dropStroke);
+      [...notes.keys()].forEach((id) => { if (!m.notes.some((n) => n.id === id) && id !== keepEditing && !practice.has(id)) drop(id); });
+      [...links.keys()].forEach((id) => { if (!practice.has(id)) dropLink(id); }); [...strokes.keys()].forEach(dropStroke);
       st = m.st; // so permissions are right while painting
       m.notes.forEach((n) => { if (n.id === keepEditing) n.text = notes.get(n.id) ? notes.get(n.id).text : n.text; notes.set(n.id, n); paint(n); });
       (m.links || []).forEach((l) => { links.set(l.id, l); paintLink(l); });
@@ -817,7 +888,7 @@ function handle(m, first) {
       });
       if (first && m.st.polls.some((p) => p.status === 'live')) pollsOpen = true;
       applyState(m.st); roster();
-      if (first) { fitAll(); if (innerWidth < 700 && view.s < 0.5) zoomAt(innerWidth / 2, (innerHeight - 90) / 2, 0.5 / view.s); hint(st.archived ? 'This board is archived. You can look, but not change it.' : 'You are the ' + COLOR_NAMES[me.color] + ' ' + SHAPES[me.shape][0] + '. To upvote, tap a note and then its arrow, or double-tap it.', 7000); }
+      if (first) { $('tutBtn').classList.remove('hide'); fitAll(); if (innerWidth < 700 && view.s < 0.5) zoomAt(innerWidth / 2, (innerHeight - 90) / 2, 0.5 / view.s); hint(st.archived ? 'This board is archived. You can look, but not change it.' : 'You are the ' + COLOR_NAMES[me.color] + ' ' + SHAPES[me.shape][0] + '.' + (store.get('xrb:tutSeen') ? ' To upvote, tap a note and then its arrow, or double-tap it.' : ' New here? Press TUTORIAL at the top for a two-minute tour.'), 8000); }
       clearInterval(pingTimer); pingTimer = setInterval(() => { if (online) ws.send('ping'); }, 25000);
       break;
     }
@@ -846,7 +917,7 @@ function handle(m, first) {
     case 'bcast':
       if (me.admin) { hint('Sent to everyone: ' + m.text, 5000); break; }
       $('bFrom').textContent = 'FROM YOUR INSTRUCTOR'; $('bText').textContent = m.text; $('bcast').classList.remove('hide'); $('bOk').focus(); break;
-    case 'reset': [...notes.keys()].forEach(drop); [...links.keys()].forEach(dropLink); [...strokes.keys()].forEach(dropStroke); hint('Your instructor cleared the board', 4000); break;
+    case 'reset': [...notes.keys()].forEach((id) => { if (!practice.has(id)) drop(id); }); [...links.keys()].forEach((id) => { if (!practice.has(id)) dropLink(id); }); [...strokes.keys()].forEach(dropStroke); hint('Your instructor cleared the board', 4000); break;
     case 'gone': removed(); break;
   }
 }
@@ -972,7 +1043,7 @@ function finishLink(g, e) {
   if (!port) { let best = 1e18; for (let i = 0; i < 4; i++) { const a = anchor(B, i), d = (a[0] - w.x) * (a[0] - w.x) + (a[1] - w.y) * (a[1] - w.y); if (d < best) { best = d; s = i; } } }
   if ([...links.values()].some((l) => (l.a.n === g.from.n && l.b.n === B.id) || (l.a.n === B.id && l.b.n === g.from.n))) return hint('Those two are already connected', 2500);
   const l = { id: rid(12), a: g.from, b: { n: B.id, s }, by: { uid: me.uid, name: me.name } };
-  links.set(l.id, l); paintLink(l); op({ t: 'link', l });
+  links.set(l.id, l); paintLink(l); op({ t: 'link', l }); tutSaw('link', l.a.n, l.b.n);
 }
 function up(e) {
   if (!pts.has(e.pointerId)) return;
@@ -998,7 +1069,7 @@ function up(e) {
   if (g.type === 'fresize') { lastTap = null; if (g.moved) op({ t: 'upd', id: g.n.id, p: { w: g.n.w, h: g.n.h } }); return; }
   if (g.type === 'flock') { lastTap = null; if (!g.moved && e.type !== 'pointercancel') toggleFrameLock(g.n.id); return; }
   if (g.type === 'fx') { lastTap = null; if (!g.moved && e.type !== 'pointercancel') askFrameDelete(g.n.id); return; }
-  if (g.moved) { if (g.type === 'drag' || g.type === 'resize') { finish(g); if (g.type === 'resize') paint(g.n); } lastTap = null; return; }
+  if (g.moved) { if (g.type === 'drag' || g.type === 'resize') { finish(g); if (g.type === 'resize') paint(g.n); else tutSaw('moved', g.n.id); } else if (g.type === 'pan') tutSaw('pan'); lastTap = null; return; }
   if (e.type === 'pointercancel') return;
   if (g.type === 'cbtn') { lastTap = null; openThread(g.n.id); }
   else if (g.type === 'ebtn') { lastTap = null; select(g.n.id); startEdit(g.n.id); }
@@ -1026,7 +1097,7 @@ stage.addEventListener('wheel', (e) => {
   if (longSel) return scrollNote(notes.get(longSel.dataset.id), e.deltaY);
   const wheelMouse = !e.ctrlKey && e.deltaX === 0 && Math.abs(e.deltaY) >= 50 && Number.isInteger(e.deltaY);
   if (e.ctrlKey || e.metaKey || wheelMouse) zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)));
-  else { view.x -= e.deltaX; view.y -= e.deltaY; later(); }
+  else { view.x -= e.deltaX; view.y -= e.deltaY; later(); tutSaw('pan'); }
   if (me) sendCursor(e.clientX, e.clientY);
 }, { passive: false });
 ['gesturestart', 'gesturechange'].forEach((t) => document.addEventListener(t, (e) => e.preventDefault()));
@@ -1051,6 +1122,7 @@ world.addEventListener('keydown', (e) => {
   e.preventDefault(); e.stopPropagation();
 });
 addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && tut.on && !editing && !e.target.closest('input, textarea') && ['fdel', 'bcast', 'vidAsk', 'tools'].every((id) => $(id).classList.contains('hide')) && !placing && !sel && !thread) { tutEnd(); return; }
   if (e.key === 'Escape') { const open = ['fdel', 'bcast', 'vidAsk', 'tools'].find((id) => !$(id).classList.contains('hide')); if (open) { $(open).classList.add('hide'); e.preventDefault(); return; } }
   if (editing || !me || e.target.closest('input, textarea')) return;
   const n = notes.get(sel);
@@ -1091,8 +1163,8 @@ function remove() {
   if (n && canEdit(n)) {
     // One stray tap should not lose real work: anything with content asks first.
     const what = n.k === 'img' ? 'image' : n.k === 'yt' ? 'video' : n.k === 'poll' ? 'poll panel' : 'note', extra = (n.cm || []).length || (n.votes || []).length;
-    if ((n.k || n.text || extra) && !confirm('Delete this ' + what + (extra ? ' and its comments and upvotes' : '') + '? This cannot be undone.')) return;
-    const id = n.id; drop(id); op({ t: 'del', id });
+    if (!practice.has(n.id) && (n.k || n.text || extra) && !confirm('Delete this ' + what + (extra ? ' and its comments and upvotes' : '') + '? This cannot be undone.')) return;
+    const id = n.id; drop(id); op({ t: 'del', id }); tutSaw('deleted', id);
   }
   else if (l && canWrite() && (me.admin || l.by.uid === me.uid)) { const id = l.id; dropLink(id); op({ t: 'ldel', id }); }
 }

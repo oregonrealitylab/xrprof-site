@@ -340,3 +340,18 @@ body.framing #stage{cursor:crosshair!important}
   .fname{font-size:16px;padding:8px 12px 9px}
   .fname::before,.fhandle::before{content:"";position:absolute;inset:-8px}
 }
+
+/* ---------- tutorial ---------- */
+#tut{left:0;right:0;margin:0 auto;width:min(440px,calc(100vw - 20px));top:calc(max(10px,env(safe-area-inset-top)) + 56px);z-index:56;background:#020303;border-color:#ffe066;padding:0}
+#tut header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 6px 6px 12px;border-bottom:2px solid var(--line);font-size:13px;letter-spacing:1px;color:#ffe066}
+#tut header .x{width:30px;height:30px;border-color:var(--line)}
+#tut p{margin:0;padding:10px 12px 4px;font-size:16px;line-height:1.35}
+#tut p.done{color:#7ee8c7;font-weight:700}
+#tut .row{display:flex;justify-content:flex-end;gap:8px;padding:8px 12px 12px;flex-wrap:wrap}
+#tut .btn{font-size:13px;padding:5px 10px 6px}
+#tutBtn{border-color:#ffe066;color:#ffe066}
+.tut-hi{outline:4px solid #ffe066!important;outline-offset:4px;animation:tutpulse 1s steps(2) infinite}
+@keyframes tutpulse{50%{outline-color:rgba(255,224,102,.25)}}
+.note.practice .by{opacity:1;border-color:#ffe066;color:#ffe066}
+@media (pointer:coarse){#tut header .x{width:44px;height:44px}#tut .btn{min-height:44px;font-size:14px}}
+@media (max-width:640px){#tut{top:calc(max(10px,env(safe-area-inset-top)) + 104px)}#tut p{font-size:15px}}
