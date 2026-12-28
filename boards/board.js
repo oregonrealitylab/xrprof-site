@@ -18,7 +18,7 @@ const SHAPES = [
 const SWATCH_NAMES = ['Yellow', 'Orange', 'Pink', 'Purple', 'Blue', 'Mint', 'Green', 'White'];
 const COLOR_NAMES = ['red','orange','yellow','green','mint','blue','indigo','purple','pink','white'];
 const MAX_NAME = 8, MAX_TEXT = 200, MIN = 90, MAX = 520, MIN_IMG = 60, MAX_IMG = 900, MAX_COMMENTS = 50;
-const VID_BAR = 34, MIN_VID = 200;
+const VID_BAR = 34, MIN_VID = 200, STACK_BAR = 46, MAX_HEAD_W = 1200;
 const NORMAL = [[0, -1], [1, 0], [0, 1], [-1, 0]]; // connector sides: top, right, bottom, left
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -55,13 +55,20 @@ const notes = new Map(), els = new Map(), users = new Map(), links = new Map(), 
 let me = null, sel = null, selLink = null, editing = null, placing = false, drawMode = false, noteColor = 0, ztop = 1, thread = null;
 let ws = null, online = false, retry = 0, queue = [], pingTimer = 0, dead = false;
 let info = null, token = '', skew = 0, pollsOpen = false, lastMouse = null;
-let st = { locked: false, archived: false, drawAll: false, videoAll: true, frameAll: false, timer: null, outline: [], polls: [] };
-let framing = false;
+let st = { locked: false, archived: false, drawAll: false, videoAll: true, frameAll: false, stackAll: false, timer: null, outline: [], polls: [], streak: null };
+let framing = false, priv = false, sview = null, pendingStack = null, goalId = null;
+const sidx = new Map(); // which card of each stack this person is looking at
 const practice = new Set(); // ids of tutorial practice items: shown only here, never sent
 const canWrite = () => !!me && !st.archived && (me.admin || !st.locked);
 const canDraw = () => canWrite() && (me.admin || st.drawAll);
 const canFrame = () => canWrite() && (me.admin || !!st.frameAll);
 const canVideo = () => canWrite() && (me.admin || st.videoAll !== false);
+const canStack = () => canWrite() && (me.admin || !!st.stackAll);
+const maxText = () => (priv ? 600 : MAX_TEXT); // private boards get roomier notes and comments
+// A card inside a closed stack is not on the board itself; the stack shows it.
+const hidden = (n) => { const s = n && n.sk ? notes.get(n.sk) : null; return !!s && s.k === 'stack' && !s.open; };
+const stackable = (n) => !!n && (!n.k || n.k === 'img') && !n.sk && !practice.has(n.id);
+const limits = (n) => (n.k === 'goal' ? [220, 600, 150, 400] : n.k === 'stack' ? [160, 520, 180, 560] : [MIN, n.hd ? MAX_HEAD_W : MAX, MIN, MAX]);
 
 /* ---------- view ---------- */
 const toWorld = (sx, sy) => ({ x: (sx - view.x) / view.s, y: (sy - view.y) / view.s });
@@ -84,7 +91,7 @@ function zoomAt(sx, sy, f) {
 }
 function bounds() {
   let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
-  notes.forEach((n) => { x0 = Math.min(x0, n.x); y0 = Math.min(y0, n.y); x1 = Math.max(x1, n.x + n.w); y1 = Math.max(y1, n.y + hOf(n)); });
+  notes.forEach((n) => { if (hidden(n)) return; x0 = Math.min(x0, n.x); y0 = Math.min(y0, n.y); x1 = Math.max(x1, n.x + n.w); y1 = Math.max(y1, n.y + hOf(n)); });
   strokes.forEach((s) => { for (let i = 0; i < s.pts.length; i += 2) { x0 = Math.min(x0, s.pts[i]); x1 = Math.max(x1, s.pts[i]); y0 = Math.min(y0, s.pts[i + 1]); y1 = Math.max(y1, s.pts[i + 1]); } });
   return x1 < x0 ? null : { x0, y0, x1, y1 };
 }
@@ -99,20 +106,35 @@ function fitAll() {
 const isMine = (n) => !!n && !!me && n.by.uid === me.uid;
 const canEdit = (n) => !!n && canWrite() && (me.admin || (n.by.uid === me.uid && n.k !== 'poll'));
 const canMove = (n) => !!n && canWrite() && (n.k !== 'poll' || me.admin);
-const hOf = (n) => { if (n.k !== 'poll') return n.h; const el = els.get(n.id); return (el && el.offsetHeight) || n.h; };
+const hOf = (n) => { if (n.k === 'stack' && n.open) return STACK_BAR; if (n.k !== 'poll') return n.h; const el = els.get(n.id); return (el && el.offsetHeight) || n.h; };
 function place(n) {
   const el = els.get(n.id); if (!el) return;
   el.style.transform = 'translate(' + n.x + 'px,' + n.y + 'px)'; el.style.width = n.w + 'px';
-  if (n.k !== 'poll') el.style.height = n.h + 'px';
+  if (n.k !== 'poll') el.style.height = hOf(n) + 'px';
   links.forEach((l) => { if (l.a.n === n.id || l.b.n === n.id) paintLink(l); });
 }
 function paint(n) {
   if (n.k === 'frame') return paintFrame(n);
+  if (hidden(n)) return hideNote(n);
   let el = els.get(n.id);
   if (!el) {
     el = mk('div', 'note'); el.dataset.id = n.id;
     if (n.k === 'img') { el.classList.add('img'); const cv = document.createElement('canvas'); BoardImage.draw(cv, n.p, n.ar); el.append(cv); }
     else if (n.k === 'poll') { el.classList.add('poll'); el.append(mk('div', 'pbody')); }
+    else if (n.k === 'goal') {
+      el.classList.add('goal');
+      const top = mk('div', 'gtop'), foot = mk('div', 'gfoot'), bar = mk('div', 'gbar');
+      bar.append(mk('i')); bar.tabIndex = 0; bar.setAttribute('role', 'slider'); bar.setAttribute('aria-label', 'Progress on this goal'); bar.setAttribute('aria-valuemin', '0'); bar.setAttribute('aria-valuemax', '100');
+      top.append(mk('b', '', 'GOAL'), mk('span', 'gdue')); foot.append(bar, mk('b', 'gpct')); el.append(top, mk('div', 'gtxt'), foot);
+    }
+    else if (n.k === 'stack') {
+      el.classList.add('stack');
+      const head = mk('div', 'shead'), view = mk('div', 'sview'), prev = mk('div', 'sprev', '\u25C0'), next = mk('div', 'snext', '\u25B6');
+      head.append(mk('b', 'sname'), mk('span', 'scount'));
+      [view, prev, next].forEach((b) => { b.tabIndex = 0; b.setAttribute('role', 'button'); });
+      prev.setAttribute('aria-label', 'Previous card in this stack'); next.setAttribute('aria-label', 'Next card in this stack');
+      el.append(head, mk('div', 'sbody'), mk('i', 'sdeck'), view, prev, next);
+    }
     else if (n.k === 'yt') {
       el.classList.add('yt');
       const v = mk('div', 'vid'), cv = document.createElement('canvas'), pl = mk('div', 'vplay'), bar = mk('div', 'vt'), stop = mk('button', 'vstop', 'STOP');
@@ -126,7 +148,7 @@ function paint(n) {
     const vote = mk('div', 'badge vote'); vote.innerHTML = UP + '<span></span>';
     const cbtn = mk('div', 'badge cbtn'); cbtn.innerHTML = BUBBLE + '<span></span>'; cbtn.setAttribute('role', 'button');
     const ebtn = mk('div', 'badge ebtn'); ebtn.innerHTML = PENCIL + '<span>EDIT</span>'; ebtn.setAttribute('role', 'button'); ebtn.setAttribute('aria-label', 'Edit this note');
-    const xbtn = mk('div', 'badge xbtn', 'X'); xbtn.setAttribute('role', 'button'); xbtn.setAttribute('aria-label', 'Delete this ' + (n.k === 'img' ? 'image' : n.k === 'yt' ? 'video' : n.k === 'poll' ? 'poll panel' : 'note'));
+    const xbtn = mk('div', 'badge xbtn', 'X'); xbtn.setAttribute('role', 'button'); xbtn.setAttribute('aria-label', n.k === 'stack' ? 'Unstack: put these cards back on the board' : 'Delete this ' + (n.k === 'img' ? 'image' : n.k === 'yt' ? 'video' : n.k === 'poll' ? 'poll panel' : n.k === 'goal' ? 'goal' : 'note'));
     vote.setAttribute('role', 'button'); el.tabIndex = 0; el.setAttribute('role', 'group');
     [vote, cbtn, ebtn, xbtn, el.querySelector('.vplay')].forEach((b) => { if (b) b.tabIndex = 0; });
     el.append(vote, cbtn, ebtn, xbtn, mk('div', 'by'), mk('div', 'handle'));
@@ -140,8 +162,10 @@ function paint(n) {
       lab.append(mk('span', '', o), mk('b', '', c + ' \u00b7 ' + pct + '%')); fill.style.width = pct + '%'; bar.append(fill); row.append(lab, bar); b.append(row);
     });
     b.append(mk('div', 'pf', total + ' vote' + (total === 1 ? '' : 's') + ' \u00b7 anonymous poll'));
-  } else if (!n.k) {
-    el.style.background = NOTE_COLORS[n.c] || NOTE_COLORS[0];
+  } else if (n.k === 'goal') paintGoal(n, el);
+  else if (n.k === 'stack') paintStack(n, el);
+  else if (!n.k) {
+    el.style.background = NOTE_COLORS[n.c] || NOTE_COLORS[0]; el.classList.toggle('hd', !!n.hd);
     if (editing !== n.id) el.querySelector('.txt').textContent = n.text;
   }
   place(n);
@@ -156,7 +180,7 @@ function paint(n) {
   c.classList.toggle('has', cc > 0); c.lastChild.textContent = cc || '';
   c.setAttribute('aria-label', cc ? cc + ' comments, open thread' : 'Add a comment');
   updateMore(n);
-  el.setAttribute('aria-label', (n.k === 'img' ? 'Image' : n.k === 'yt' ? 'Video: ' + n.title : n.k === 'poll' ? 'Poll results: ' + n.q : 'Note') + ' by ' + n.by.name + (!n.k && n.text ? ': ' + n.text : '') + '. ' + count + ' upvotes, ' + cc + ' comments.');
+  el.setAttribute('aria-label', (n.k === 'goal' ? 'Goal, ' + n.pr + ' percent done: ' + n.text : n.k === 'stack' ? 'Stack named ' + n.name + ' with ' + n.items.length + ' cards' : n.k === 'img' ? 'Image' : n.k === 'yt' ? 'Video: ' + n.title : n.k === 'poll' ? 'Poll results: ' + n.q : 'Note') + ' by ' + n.by.name + (!n.k && n.text ? ': ' + n.text : '') + '. ' + count + ' upvotes, ' + cc + ' comments.');
 }
 // A note with more text than fits shows a MORE marker; once the note is selected its text can be scrolled.
 function updateMore(n) {
@@ -172,7 +196,10 @@ function scrollNote(n, by) { // by: pixels, or 'page' to step down and wrap back
   updateMore(n);
 }
 function drop(id) {
+  const was = notes.get(id);
   const el = els.get(id); if (el) el.remove(); els.delete(id); notes.delete(id);
+  if (was && was.sk) { const s = notes.get(was.sk); if (s && s.items) { s.items = s.items.filter((i) => i !== id); paint(s); if (sview === s.id) renderStack(); } }
+  if (was && was.k === 'stack') { sidx.delete(id); if (sview === id) closeStack(); (was.items || []).forEach((i) => { const c = notes.get(i); if (c) paint(c); }); }
   links.forEach((l) => { if (l.a.n === id || l.b.n === id) dropLink(l.id); });
   if (sel === id) select(null); if (editing === id) editing = null; if (thread === id) closeThread();
 }
@@ -190,6 +217,8 @@ function syncDock() {
   $('frameBtn').classList.toggle('hide', !canFrame()); $('frameBtn').classList.toggle('on', framing);
   $('drawBtn').classList.toggle('hide', !canDraw()); $('drawBtn').classList.toggle('on', drawMode);
   $('undoBtn').classList.toggle('hide', !drawMode);
+  $('goalBtn').classList.toggle('hide', !(me && me.admin && w)); $('stackBtn').classList.toggle('hide', !canStack());
+  $('hdBtn').classList.toggle('hide', !(me && me.admin && w && n && !n.k)); $('hdBtn').classList.toggle('on', !!(n && n.hd));
   $('del').disabled = !((n && canEdit(n)) || (l && w && (me.admin || l.by.uid === me.uid)));
   [...$('swatches').children].forEach((b, i) => b.classList.toggle('on', i === noteColor));
 }
@@ -268,7 +297,7 @@ function startEdit(id) {
   const n = notes.get(id); if (!n || n.k || !canEdit(n) || editing) return;
   editing = id;
   const el = els.get(id), ta = document.createElement('textarea');
-  ta.maxLength = MAX_TEXT; ta.value = n.text; ta.setAttribute('aria-label', 'Note text'); ta.placeholder = 'Type here';
+  ta.maxLength = maxText(); ta.value = n.text; ta.setAttribute('aria-label', 'Note text'); ta.placeholder = 'Type here';
   el.querySelector('.txt').style.visibility = 'hidden'; el.insertBefore(ta, el.firstChild);
   ta.addEventListener('blur', endEdit);
   ta.addEventListener('keydown', (e) => { if (e.key === 'Escape' || (e.key === 'Enter' && (e.metaKey || e.ctrlKey))) ta.blur(); e.stopPropagation(); });
@@ -278,13 +307,13 @@ function endEdit() {
   const id = editing; if (!id) return; editing = null;
   const el = els.get(id), n = notes.get(id); if (!el) return;
   const ta = el.querySelector('textarea'); if (!ta) return;
-  const text = ta.value.slice(0, MAX_TEXT); ta.remove(); el.querySelector('.txt').style.visibility = '';
+  const text = ta.value.slice(0, maxText()); ta.remove(); el.querySelector('.txt').style.visibility = '';
   window.scrollTo(0, 0);
   if (n && text !== n.text && canEdit(n)) { n.text = text; op({ t: 'upd', id, p: { text } }); tutSaw('text', id); }
   if (n) { paint(n); if (thread === id) renderThread(); }
 }
 function vote(id) {
-  const n = notes.get(id); if (!n || n.k === 'poll' || n.k === 'frame' || !canWrite()) return;
+  const n = notes.get(id); if (!n || n.k === 'poll' || n.k === 'frame' || n.k === 'stack' || n.k === 'goal' || !canWrite()) return;
   const i = n.votes.indexOf(me.uid); if (i >= 0) n.votes.splice(i, 1); else n.votes.push(me.uid);
   paint(n); tutSaw('vote', id);
   const v = els.get(id).querySelector('.vote'); v.classList.remove('pop'); void v.offsetWidth; v.classList.add('pop');
@@ -346,7 +375,7 @@ function paintFrame(n) {
 const within = (F, x, y) => x >= F.x && x <= F.x + F.w && y >= F.y && y <= F.y + F.h;
 function membersOf(F) { // everything whose middle sits on the art board
   const n = [], s = [];
-  notes.forEach((o) => { if (o !== F && within(F, o.x + o.w / 2, o.y + hOf(o) / 2)) n.push(o.id); });
+  notes.forEach((o) => { if (o !== F && !hidden(o) && within(F, o.x + o.w / 2, o.y + hOf(o) / 2)) n.push(o.id); });
   strokes.forEach((k) => { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let i = 0; i < k.pts.length; i += 2) { x0 = Math.min(x0, k.pts[i]); x1 = Math.max(x1, k.pts[i]); y0 = Math.min(y0, k.pts[i + 1]); y1 = Math.max(y1, k.pts[i + 1]); } if (within(F, (x0 + x1) / 2, (y0 + y1) / 2)) s.push(k.id); });
   return { n, s };
 }
@@ -406,6 +435,181 @@ $('fdAll').addEventListener('click', () => frameDelete(true));
 $('fdCancel').addEventListener('click', () => { fdPending = null; $('fdel').classList.add('hide'); });
 $('frameBtn').addEventListener('click', () => setFraming(!framing));
 
+/* ---------- goal cards, headings, the daily streak ---------- */
+function hideNote(n) { // a card that has gone into a closed stack leaves the board
+  const el = els.get(n.id); if (!el) return;
+  if (editing === n.id) endEdit(); if (thread === n.id) closeThread();
+  el.remove(); els.delete(n.id);
+  if (sel === n.id) { sel = null; syncDock(); }
+  links.forEach((l) => { if (l.a.n === n.id || l.b.n === n.id) paintLink(l); });
+}
+function dueText(due) {
+  if (!due) return 'NO DATE YET';
+  const d = new Date(due + 'T12:00:00'), t = new Date(); if (isNaN(d)) return ''; t.setHours(12, 0, 0, 0);
+  const days = Math.round((d - t) / 86400000);
+  return 'BY ' + d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).toUpperCase() + ' \u00b7 ' +
+    (days > 1 ? days + ' DAYS LEFT' : days === 1 ? 'TOMORROW' : days === 0 ? 'TODAY' : -days + (days === -1 ? ' DAY PAST' : ' DAYS PAST'));
+}
+function paintGoal(n, el) {
+  el.querySelector('.gtxt').textContent = n.text; el.querySelector('.gdue').textContent = dueText(n.due);
+  el.querySelector('.gbar i').style.width = n.pr + '%'; el.querySelector('.gpct').textContent = n.pr >= 100 ? 'DONE' : n.pr + '%';
+  el.classList.toggle('done', n.pr >= 100);
+  const bar = el.querySelector('.gbar'); bar.setAttribute('aria-valuenow', n.pr); bar.setAttribute('aria-valuetext', n.pr + ' percent');
+}
+function setProgress(n, pr) {
+  pr = clamp(Math.round(pr / 5) * 5, 0, 100); if (!n || n.k !== 'goal' || !canEdit(n) || pr === n.pr) return;
+  n.pr = pr; paint(n); if (thread === n.id) renderThread(); op({ t: 'upd', id: n.id, p: { pr } });
+  hint(pr >= 100 ? 'Goal reached. Add it to your wins.' : 'Progress ' + pr + '%. Add a check-in with the speech bubble to record what moved.', 4000);
+}
+function barTo(n, clientX, live) { // press or drag along a goal's bar
+  const el = els.get(n.id), r = el && el.querySelector('.gbar').getBoundingClientRect(); if (!r || !r.width) return;
+  const pr = clamp(Math.round((clientX - r.left) / r.width * 10) * 10, 0, 100);
+  if (live) { el.querySelector('.gbar i').style.width = pr + '%'; el.querySelector('.gpct').textContent = pr + '%'; } else if (pr === n.pr) paint(n); else setProgress(n, pr);
+}
+function editGoal(id) {
+  const n = notes.get(id); if (!n || n.k !== 'goal' || !canEdit(n)) return;
+  goalId = id; $('gText').value = n.text; $('gDue').value = n.due || ''; $('gPr').value = n.pr; $('gPrOut').textContent = n.pr + '%';
+  $('goalAsk').classList.remove('hide'); setTimeout(() => $('gText').focus(), 50);
+}
+function editCard(id) { const n = notes.get(id); if (!n) return; if (n.k === 'goal') editGoal(id); else if (n.k === 'stack') openStack(id); else startEdit(id); }
+$('gPr').addEventListener('input', () => { $('gPrOut').textContent = $('gPr').value + '%'; });
+$('gCancel').addEventListener('click', () => { const n = notes.get(goalId); $('goalAsk').classList.add('hide'); if (n && !n.text && !n.due && !n.pr && !(n.cm || []).length) { drop(n.id); op({ t: 'del', id: n.id }); } });
+$('goalForm').addEventListener('submit', (e) => {
+  e.preventDefault(); const n = notes.get(goalId); $('goalAsk').classList.add('hide'); if (!n || !canEdit(n)) return;
+  const p = { text: $('gText').value.slice(0, MAX_TEXT).trim(), due: /^\d{4}-\d{2}-\d{2}$/.test($('gDue').value) ? $('gDue').value : '', pr: clamp(+$('gPr').value || 0, 0, 100) };
+  Object.assign(n, p); paint(n); if (thread === n.id) renderThread(); op({ t: 'upd', id: n.id, p });
+});
+$('goalBtn').addEventListener('click', () => {
+  if (!(me && me.admin && canWrite())) return;
+  const c = toWorld(innerWidth / 2, innerHeight / 2 - 40), n = { id: rid(12), k: 'goal', x: Math.round(c.x - 160), y: Math.round(c.y - 95), w: 320, h: 190, text: '', due: '', pr: 0, by: { uid: me.uid, name: me.name }, votes: [], cm: [] };
+  notes.set(n.id, n); paint(n); op({ t: 'add', note: n }); select(n.id); editGoal(n.id);
+});
+$('hdBtn').addEventListener('click', () => { // turn the selected note into a big heading, or back
+  const n = notes.get(sel); if (!n || n.k || !me.admin || !canWrite()) return;
+  n.hd = n.hd ? 0 : 1; if (n.hd) n.w = Math.max(n.w, 480); else n.w = Math.min(n.w, MAX);
+  paint(n); syncDock(); op({ t: 'upd', id: n.id, p: { hd: n.hd, w: n.w } });
+});
+
+// The streak: one visit a day to a private board makes the energy bar grow. A missed day starts it again.
+const MARKS = [7, 14, 30, 60, 100, 180, 365];
+const dayStr = () => { const d = new Date(); return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()); };
+let lastVisit = '', streakWas;
+function visit() { if (!me || !me.admin || !priv || !online) return; const d = dayStr(); if (d === lastVisit) return; lastVisit = d; ws.send(JSON.stringify({ t: 'visit', day: d })); }
+setInterval(visit, 600000); // a board left open overnight still counts the new day
+const nextMark = (n) => MARKS.find((m) => m > n) || n;
+function renderStreak() {
+  const s = st.streak, el = $('streak'), on = !!(s && s.cur);
+  el.classList.toggle('hide', !on);
+  const key = on ? s.last + ':' + s.cur : '';
+  if (on) {
+    const goal = nextMark(s.cur);
+    el.textContent = ''; const bar = mk('span', 'ebar'), fill = mk('i'); fill.style.width = Math.round(s.cur / goal * 100) + '%'; bar.append(fill);
+    el.append(mk('span', '', 'ENERGY'), bar, mk('b', '', s.cur + (s.cur === 1 ? ' DAY' : ' DAYS')));
+    el.setAttribute('aria-label', 'Energy: ' + s.cur + ' day streak, next mark at ' + goal + ' days. Press for details.');
+    if (streakWas !== undefined && key !== streakWas && s.last === dayStr()) {
+      el.classList.remove('up'); void el.offsetWidth; el.classList.add('up');
+      hint(s.cur === 1 ? (s.total > 1 ? 'Welcome back. A new streak starts today.' : 'Day 1. Come back tomorrow and your energy bar grows.') : MARKS.includes(s.cur) ? s.cur + ' days in a row. You hit a mark!' : 'Day ' + s.cur + ' in a row. Energy up. Next mark: ' + goal + ' days.', 6000);
+    }
+  }
+  streakWas = key;
+}
+$('streak').addEventListener('click', () => { const s = st.streak; if (s) hint('Streak: ' + s.cur + (s.cur === 1 ? ' day' : ' days') + '. Best: ' + s.best + '. Days visited in all: ' + s.total + '. Next mark: ' + nextMark(s.cur) + ' days. Miss a day and the streak starts again at 1.', 9000); });
+
+/* ---------- stacks ---------- */
+// A stack is a pile of notes and images under one title. On the board it shows one card at a time, with
+// arrows to flip through; VIEW STACK shows them all; LAY OUT ON BOARD spreads them out as ordinary cards.
+function stackItems(s) { return (s.items || []).map((i) => notes.get(i)).filter(Boolean); }
+function stackAt(s) { const n = stackItems(s).length, i = clamp(sidx.get(s.id) || 0, 0, Math.max(0, n - 1)); sidx.set(s.id, i); return i; }
+function fillCard(box, c) {
+  box.textContent = ''; box.style.background = '';
+  if (!c) { box.append(mk('span', 'sempty', 'Empty. Drag a note onto this stack.')); return; }
+  if (c.k === 'img') { const cv = document.createElement('canvas'); BoardImage.draw(cv, c.p, c.ar); box.style.background = '#0c0f0d'; box.append(cv); }
+  else { box.style.background = NOTE_COLORS[c.c] || NOTE_COLORS[0]; box.append(mk('span', 'stxt', c.text || '...')); }
+}
+function paintStack(n, el) {
+  const items = stackItems(n), i = stackAt(n);
+  el.classList.toggle('open', !!n.open); el.classList.toggle('many', items.length > 1 && !n.open);
+  el.querySelector('.sname').textContent = n.name;
+  el.querySelector('.scount').textContent = n.open ? items.length + ' laid out' : items.length ? (i + 1) + ' / ' + items.length : 'empty';
+  const v = el.querySelector('.sview'); v.textContent = n.open ? 'STACK UP' : 'VIEW STACK';
+  v.setAttribute('aria-label', n.open ? 'Stack these cards up again' : 'View every card in this stack');
+  if (!n.open) fillCard(el.querySelector('.sbody'), items[i]);
+}
+function stackStep(id, d) {
+  const s = notes.get(id); if (!s || s.k !== 'stack' || !s.items.length) return;
+  sidx.set(id, (stackAt(s) + d + s.items.length) % s.items.length); paint(s);
+  if (sview === id && !$('stackView').classList.contains('hide')) renderStack();
+}
+function layOut(id, on) { const s = notes.get(id); if (!s || !canStack()) return hint('Only your instructor can change stacks right now', 3000); op({ t: 'stack', a: 'open', id, on: !!on }); }
+function openStack(id) {
+  const s = notes.get(id); if (!s || s.k !== 'stack') return;
+  sview = id; select(id); $('stackView').classList.remove('hide'); renderStack(); $('svClose').focus();
+}
+function closeStack() { sview = null; $('stackView').classList.add('hide'); }
+function renderStack() {
+  const s = notes.get(sview); if (!s || s.k !== 'stack') return closeStack();
+  const items = stackItems(s), i = stackAt(s), cur = items[i], ed = canStack(), nm = $('svName');
+  if (document.activeElement !== nm) nm.value = s.name; nm.disabled = !canEdit(s);
+  $('svCount').textContent = items.length ? (i + 1) + ' of ' + items.length : 'Empty';
+  fillCard($('svCard'), cur);
+  $('svBy').textContent = cur ? (cur.k === 'img' ? 'Image' : 'Note') + ' by ' + cur.by.name + ((cur.votes || []).length ? ' \u00b7 ' + cur.votes.length + ' upvote' + (cur.votes.length === 1 ? '' : 's') : '') + ((cur.cm || []).length ? ' \u00b7 ' + cur.cm.length + ' comment' + (cur.cm.length === 1 ? '' : 's') : '')
+    : 'Close this, then drag a note onto the stack to add it.';
+  $('svPrev').disabled = $('svNext').disabled = items.length < 2;
+  const grid = $('svGrid'); grid.textContent = '';
+  items.forEach((c, j) => {
+    const b = mk('button', 'svt' + (j === i ? ' on' : '')); b.type = 'button'; fillCard(b, c);
+    b.setAttribute('aria-label', 'Card ' + (j + 1) + (c.k === 'img' ? ', an image' : ': ' + (c.text || 'empty note'))); if (j === i) b.setAttribute('aria-current', 'true');
+    b.addEventListener('click', () => { sidx.set(s.id, j); paint(s); renderStack(); });
+    grid.append(b);
+  });
+  $('svEarlier').disabled = !ed || !cur || i === 0; $('svLater').disabled = !ed || !cur || i >= items.length - 1; $('svOut').disabled = !ed || !cur;
+  $('svLay').disabled = !ed || !items.length; $('svLay').textContent = s.open ? 'STACK UP' : 'LAY OUT ON BOARD';
+}
+function stackMove(d) {
+  const s = notes.get(sview); if (!s || !canStack()) return;
+  const i = stackAt(s), j = i + d, items = s.items.slice(); if (j < 0 || j >= items.length) return;
+  [items[i], items[j]] = [items[j], items[i]]; s.items = items; sidx.set(s.id, j); paint(s); renderStack(); op({ t: 'stack', a: 'order', id: s.id, items });
+}
+$('svClose').addEventListener('click', closeStack);
+$('stackView').addEventListener('pointerdown', (e) => { if (e.target === $('stackView')) closeStack(); });
+$('svPrev').addEventListener('click', () => stackStep(sview, -1));
+$('svNext').addEventListener('click', () => stackStep(sview, 1));
+$('svEarlier').addEventListener('click', () => stackMove(-1));
+$('svLater').addEventListener('click', () => stackMove(1));
+$('svOut').addEventListener('click', () => {
+  const s = notes.get(sview); if (!s || !canStack()) return; const cur = stackItems(s)[stackAt(s)]; if (!cur) return;
+  op({ t: 'stack', a: 'pop', id: s.id, n: cur.id, x: Math.round(s.x + s.w + 70 + Math.random() * 40), y: Math.round(s.y + Math.random() * 40) });
+  hint('Taken out. It is on the board next to the stack.', 3000);
+});
+$('svLay').addEventListener('click', () => { const s = notes.get(sview); if (!s) return; const on = !s.open; closeStack(); layOut(s.id, on); if (on) hint('Laid out under the stack title. Press STACK UP on the title to pile them again.', 5000); });
+$('svName').addEventListener('change', () => {
+  const s = notes.get(sview), v = $('svName').value.replace(/\s+/g, ' ').trim().slice(0, 40) || 'Stack'; if (!s || !canEdit(s)) return;
+  $('svName').value = v; if (v === s.name) return; s.name = v; paint(s); op({ t: 'upd', id: s.id, p: { name: v } });
+});
+$('svName').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('svName').blur(); } });
+$('stackView').addEventListener('keydown', (e) => {
+  if (e.target.closest('input')) return;
+  if (e.key === 'ArrowLeft') { e.preventDefault(); stackStep(sview, -1); } else if (e.key === 'ArrowRight') { e.preventDefault(); stackStep(sview, 1); }
+});
+$('stackBtn').addEventListener('click', () => {
+  if (!canStack()) return; if (!online) return hint('Reconnecting. Try again in a moment.', 3000);
+  const c = toWorld(innerWidth / 2, innerHeight / 2 - 40); pendingStack = rid(12);
+  op({ t: 'stack', a: 'make', id: pendingStack, x: Math.round(c.x - 100), y: Math.round(c.y - 123), name: 'Stack' });
+});
+// Dropping a note squarely onto another note, or onto a stack, piles them up.
+function tryStack(n) {
+  if (!canStack() || !stackable(n) || !online) return;
+  const cx = n.x + n.w / 2, cy = n.y + n.h / 2; let best = null, bz = -1;
+  notes.forEach((t) => {
+    if (t === n || !els.has(t.id) || !((t.k === 'stack' && !t.open) || stackable(t))) return;
+    const h = hOf(t); if (Math.abs(cx - (t.x + t.w / 2)) > t.w * 0.3 || Math.abs(cy - (t.y + h / 2)) > h * 0.3) return;
+    const z = +els.get(t.id).style.zIndex || 0; if (z > bz) { bz = z; best = t; }
+  });
+  if (!best) return;
+  if (best.k === 'stack') { if (best.items.length >= 60) return hint('That stack is full', 3000); op({ t: 'stack', a: 'push', id: best.id, n: n.id }); hint('Added to "' + best.name + '"', 3000); }
+  else { op({ t: 'stack', a: 'make', id: rid(12), on: best.id, n: n.id }); hint('Stacked. Use the arrows to flip through, VIEW STACK to see them all, or the pink X to unstack.', 6000); }
+}
+
 /* ---------- connectors ---------- */
 function anchor(n, s) {
   const h = hOf(n);
@@ -421,6 +625,7 @@ function paintLink(l) {
   if (!A || !B) return;
   let g = lels.get(l.id);
   if (!g) { g = linkEl(); g.setAttribute('data-id', l.id); lels.set(l.id, g); }
+  const off = hidden(A) || hidden(B); g.style.display = off ? 'none' : ''; if (off) return;
   const d = curve(anchor(A, l.a.s), l.a.s, anchor(B, l.b.s), l.b.s);
   g.firstChild.setAttribute('d', d); g.lastChild.setAttribute('d', d);
   g.setAttribute('class', 'lk' + (selLink === l.id ? ' sel' : ''));
@@ -455,7 +660,7 @@ function undoStroke() {
 
 /* ---------- comments ---------- */
 function openThread(id) {
-  if (!notes.has(id)) return;
+  if (!notes.has(id) || notes.get(id).k === 'stack') return;
   thread = id; $('thread').classList.add('open'); select(id); renderThread(true);
   if (canWrite() && !matchMedia('(pointer:coarse)').matches) $('cIn').focus({ preventScroll: true });
 }
@@ -463,15 +668,17 @@ function closeThread() { thread = null; $('thread').classList.remove('open'); $(
 function renderThread(toEnd) {
   const n = notes.get(thread); if (!n) return closeThread();
   const list = $('tList'), cm = n.cm || [], atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
-  $('tTitle').textContent = 'Comments' + (cm.length ? ' (' + cm.length + ')' : '');
-  $('tNote').textContent = n.k === 'img' ? '[ image ]' : n.k === 'yt' ? '[ video ] ' + n.title : n.k === 'poll' ? n.q : n.text || '...';
+  const goal = n.k === 'goal';
+  $('tTitle').textContent = (goal ? 'Check-ins' : 'Comments') + (cm.length ? ' (' + cm.length + ')' : '');
+  $('cIn').placeholder = goal ? 'Add a check-in: what moved?' : 'Add a comment'; $('cIn').maxLength = maxText();
+  $('tNote').textContent = goal ? (n.text || '...') + '  (' + n.pr + '%)' : n.k === 'img' ? '[ image ]' : n.k === 'yt' ? '[ video ] ' + n.title : n.k === 'poll' ? n.q : n.text || '...';
   $('tNote').style.background = n.k ? NOTE_COLORS[7] : NOTE_COLORS[n.c] || NOTE_COLORS[0];
-  $('tBy').textContent = (n.k === 'img' ? 'Image by ' : n.k === 'yt' ? 'Video added by ' : n.k === 'poll' ? 'Poll by ' : 'Note by ') + n.by.name;
+  $('tBy').textContent = (goal ? 'Goal by ' : n.k === 'img' ? 'Image by ' : n.k === 'yt' ? 'Video added by ' : n.k === 'poll' ? 'Poll by ' : 'Note by ') + n.by.name;
   list.textContent = '';
-  if (!cm.length) list.append(mk('div', 'none', canWrite() ? 'No comments yet. Be the first.' : 'No comments.'));
+  if (!cm.length) list.append(mk('div', 'none', goal ? 'No check-ins yet. Add a line each week and it is saved with its date.' : canWrite() ? 'No comments yet. Be the first.' : 'No comments.'));
   cm.forEach((c) => {
     const d = mk('div', 'c'), b = mk('b');
-    b.append(mk('span', '', c.by.name + (me && c.by.uid === me.uid ? ' (you)' : '')));
+    b.append(mk('span', '', c.by.name + (me && c.by.uid === me.uid ? ' (you)' : '') + (c.t ? ' \u00b7 ' + new Date(c.t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '')));
     if (canWrite() && (me.admin || c.by.uid === me.uid)) {
       const x = mk('button', '', 'delete'); x.type = 'button';
       x.addEventListener('click', () => { n.cm = (n.cm || []).filter((k) => k.id !== c.id); paint(n); renderThread(); op({ t: 'cdel', id: n.id, cid: c.id }); });
@@ -484,7 +691,7 @@ function renderThread(toEnd) {
 $('tClose').addEventListener('click', closeThread);
 $('tForm').addEventListener('submit', (e) => {
   e.preventDefault();
-  const n = notes.get(thread), text = $('cIn').value.trim().slice(0, MAX_TEXT);
+  const n = notes.get(thread), text = $('cIn').value.trim().slice(0, maxText());
   if (!n || !text || !canWrite()) return;
   n.cm = n.cm || [];
   if (n.cm.length >= MAX_COMMENTS) return hint('This has reached ' + MAX_COMMENTS + ' comments', 3000);
@@ -564,7 +771,7 @@ function applyState(s) {
   if (tut.on && !w) { tutEnd(); hint('The board was locked, so the tutorial ended', 4000); }
   const chip = $('lockChip'); chip.textContent = st.archived ? 'ARCHIVED \u00b7 READ-ONLY' : 'LOCKED'; chip.classList.toggle('hide', !(st.archived || st.locked));
   $('toolsBtn').classList.toggle('hide', !(me && me.admin) || st.archived);
-  notes.forEach(paint); syncDock(); tick(); renderOutline();
+  notes.forEach((n) => paint(n)); syncDock(); tick(); renderOutline(); renderStreak();
   if (st.polls.some((p) => p.status === 'live' && !wasLive.has(p.id))) pollsOpen = true;
   renderPolls(); if (!$('tools').classList.contains('hide')) syncTools(false);
   if (thread) renderThread();
@@ -626,7 +833,7 @@ $('bOk').addEventListener('click', () => $('bcast').classList.add('hide'));
 
 /* ---------- instructor tools ---------- */
 function syncTools(fresh) {
-  $('tLock').checked = st.locked; $('tDraw').checked = st.drawAll; $('tVideo').checked = st.videoAll !== false; $('tFrame').checked = !!st.frameAll;
+  $('tLock').checked = st.locked; $('tDraw').checked = st.drawAll; $('tVideo').checked = st.videoAll !== false; $('tFrame').checked = !!st.frameAll; $('tStack').checked = !!st.stackAll;
   if (fresh) $('tOutline').value = (st.outline || []).map((i) => (i.lvl ? '- ' : '') + i.text).join('\n');
   const box = $('tPolls'); box.textContent = '';
   st.polls.forEach((p) => {
@@ -645,6 +852,7 @@ $('tLock').addEventListener('change', () => op({ t: 'set', k: 'locked', v: $('tL
 $('tDraw').addEventListener('change', () => op({ t: 'set', k: 'drawAll', v: $('tDraw').checked }));
 $('tVideo').addEventListener('change', () => op({ t: 'set', k: 'videoAll', v: $('tVideo').checked }));
 $('tFrame').addEventListener('change', () => op({ t: 'set', k: 'frameAll', v: $('tFrame').checked }));
+$('tStack').addEventListener('change', () => op({ t: 'set', k: 'stackAll', v: $('tStack').checked }));
 $('tStart').addEventListener('click', () => { const m = clamp(parseFloat($('tMin').value) || 0, 0, 360); if (m > 0) { op({ t: 'timer', secs: Math.round(m * 60) }); $('tools').classList.add('hide'); } });
 $('tStop').addEventListener('click', () => op({ t: 'timer', secs: 0 }));
 function sendBroadcast() { const text = $('tMsg').value.trim(); if (!text) return; op({ t: 'bcast', text }); $('tMsg').value = ''; }
@@ -696,7 +904,7 @@ async function exportImage() {
     g.font = F(15, true); g.fillStyle = '#f2f5ee'; g.fillText(n.name + (n.lock ? '  (locked)' : ''), n.x + 2, n.y - 24); });
   g.strokeStyle = '#f2f5ee'; g.lineWidth = 3;
   links.forEach((l) => { const A = notes.get(l.a.n), B = notes.get(l.b.n); if (A && B) g.stroke(new Path2D(curve(anchor(A, l.a.s), l.a.s, anchor(B, l.b.s), l.b.s))); });
-  [...notes.values()].filter((n) => n.k !== 'frame').sort((p, q) => (+els.get(p.id).style.zIndex || 0) - (+els.get(q.id).style.zIndex || 0)).forEach((n) => {
+  [...notes.values()].filter((n) => n.k !== 'frame' && !hidden(n) && els.has(n.id)).sort((p, q) => (+els.get(p.id).style.zIndex || 0) - (+els.get(q.id).style.zIndex || 0)).forEach((n) => {
     const h = hOf(n);
     g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(n.x + 5, n.y + 5, n.w, h);
     if (n.k === 'img') { g.imageSmoothingEnabled = false; g.drawImage(els.get(n.id).querySelector('canvas'), n.x, n.y, n.w, h); g.imageSmoothingEnabled = true; g.strokeStyle = '#f2f5ee'; g.lineWidth = 2; g.strokeRect(n.x, n.y, n.w, h); }
@@ -717,10 +925,30 @@ async function exportImage() {
         wrap(g, o, iw - lw - 12).forEach((ln, j) => { g.fillText(ln, n.x + 14, y); if (!j) g.fillText(label, n.x + n.w - 14 - lw, y); y += 18; });
         g.strokeRect(n.x + 14, y + 1, iw, 12); g.fillRect(n.x + 14, y + 1, iw * pct, 12); y += 24; });
       g.font = F(12); g.globalAlpha = 0.7; g.fillText(total + ' vote' + (total === 1 ? '' : 's') + ' \u00b7 anonymous poll', n.x + 14, y + 2); g.globalAlpha = 1;
+    } else if (n.k === 'goal') {
+      g.fillStyle = '#020303'; g.fillRect(n.x, n.y, n.w, h); g.strokeStyle = n.pr >= 100 ? '#7ee8c7' : '#f2f5ee'; g.lineWidth = 2; g.strokeRect(n.x, n.y, n.w, h);
+      g.save(); g.beginPath(); g.rect(n.x, n.y, n.w, h - 38); g.clip(); g.fillStyle = '#7ee8c7'; g.font = F(12, true); g.fillText('GOAL  ' + dueText(n.due), n.x + 12, n.y + 11);
+      g.fillStyle = '#f2f5ee'; g.font = F(17); wrap(g, n.text || '...', n.w - 24).forEach((ln, i) => g.fillText(ln, n.x + 12, n.y + 34 + i * 20.7)); g.restore();
+      g.strokeStyle = '#f2f5ee'; g.strokeRect(n.x + 12, n.y + h - 29, n.w - 84, 16); g.fillStyle = '#7ee8c7'; g.fillRect(n.x + 12, n.y + h - 29, (n.w - 84) * n.pr / 100, 16);
+      g.fillStyle = '#f2f5ee'; g.font = F(15, true); g.fillText(n.pr >= 100 ? 'DONE' : n.pr + '%', n.x + n.w - 60, n.y + h - 30);
+    } else if (n.k === 'stack') {
+      const items = n.items.map((i) => notes.get(i)).filter(Boolean), c = items[clamp(sidx.get(n.id) || 0, 0, Math.max(0, items.length - 1))], by = n.y + STACK_BAR, bh = h - STACK_BAR;
+      if (!n.open) { g.fillStyle = '#f2f5ee'; g.fillRect(n.x + 9, n.y + 9, n.w, h); g.fillStyle = '#10130f'; g.fillRect(n.x + 6, n.y + 6, n.w, h); }
+      g.fillStyle = '#10130f'; g.fillRect(n.x, n.y, n.w, h);
+      if (!n.open && c) {
+        g.save(); g.beginPath(); g.rect(n.x, by, n.w, bh); g.clip();
+        const cv = c.k === 'img' ? els.get(n.id).querySelector('.sbody canvas') : null;
+        if (cv) { const k2 = Math.min(n.w / cv.width, bh / cv.height), dw = cv.width * k2, dh = cv.height * k2; g.imageSmoothingEnabled = false; g.drawImage(cv, n.x + (n.w - dw) / 2, by + (bh - dh) / 2, dw, dh); g.imageSmoothingEnabled = true; }
+        else if (c.k !== 'img') { g.fillStyle = NOTE_COLORS[c.c] || NOTE_COLORS[0]; g.fillRect(n.x, by, n.w, bh); g.fillStyle = '#10130f'; g.font = F(17); wrap(g, c.text, n.w - 24).forEach((ln, i) => g.fillText(ln, n.x + 12, by + 12 + i * 20.7)); }
+        g.restore();
+      }
+      g.strokeStyle = '#f2f5ee'; g.lineWidth = 2; g.strokeRect(n.x, n.y, n.w, h); if (!n.open) { g.beginPath(); g.moveTo(n.x, by); g.lineTo(n.x + n.w, by); g.stroke(); }
+      g.save(); g.beginPath(); g.rect(n.x, n.y, n.w - 6, STACK_BAR); g.clip(); g.fillStyle = '#f2f5ee'; g.font = F(14, true);
+      g.fillText(n.name + '  \u00b7  ' + (n.open ? items.length + ' laid out' : items.length + ' card' + (items.length === 1 ? '' : 's')), n.x + 10, n.y + 15); g.restore();
     } else {
       g.fillStyle = NOTE_COLORS[n.c] || NOTE_COLORS[0]; g.fillRect(n.x, n.y, n.w, h); g.strokeStyle = '#10130f'; g.lineWidth = 2; g.strokeRect(n.x, n.y, n.w, h);
-      g.save(); g.beginPath(); g.rect(n.x, n.y, n.w, h); g.clip(); g.fillStyle = '#10130f'; g.font = F(17);
-      wrap(g, n.text, n.w - 24).forEach((ln, i) => g.fillText(ln, n.x + 12, n.y + 12 + i * 20.7)); g.restore();
+      g.save(); g.beginPath(); g.rect(n.x, n.y, n.w, h); g.clip(); g.fillStyle = '#10130f'; g.font = F(n.hd ? 44 : 17, !!n.hd);
+      wrap(g, n.text, n.w - (n.hd ? 32 : 24)).forEach((ln, i) => g.fillText(ln, n.x + (n.hd ? 16 : 12), n.y + (n.hd ? 14 : 12) + i * (n.hd ? 48.4 : 20.7))); g.restore();
     }
     g.font = F(12); g.fillStyle = '#f2f5ee'; g.globalAlpha = 0.75;
     const tags = ['by ' + n.by.name]; if ((n.votes || []).length) tags.push('\u25B2 ' + n.votes.length); if ((n.cm || []).length) tags.push(n.cm.length + ' comment' + (n.cm.length === 1 ? '' : 's'));
@@ -735,7 +963,7 @@ async function exportImage() {
     document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); hint('Board image downloaded', 3000);
   }, 'image/png');
 }
-window.__board = { exportImage, state: () => st, notes: () => [...notes.values()] }; // handy for testing
+window.__board = { exportImage, state: () => st, notes: () => [...notes.values()], shown: () => [...els.keys()] }; // handy for testing
 
 /* ---------- tutorial ---------- */
 // A click-through guide that waits for the person to actually do each thing. Notes made with + NOTE while it
@@ -805,7 +1033,7 @@ async function ask(t) {
   const r = await fetch(API + '/api/board/' + slug, { headers: t ? { Authorization: 'Bearer ' + t } : {} });
   if (r.status === 404) return 'missing';
   if (!r.ok) throw new Error('lookup');
-  info = await r.json(); return info.authorized ? 'ok' : 'locked';
+  info = await r.json(); return info.authorized ? 'ok' : info.private ? 'private' : 'locked';
 }
 // Is this board there, and may we open it? Tries the instructor sign-in first, then this folder's saved access.
 async function lookup() {
@@ -813,16 +1041,21 @@ async function lookup() {
     const a = fresh('xrb:admin');
     let s = await ask(a); if (s === 'missing') return s;
     if (s === 'ok') { token = a; return s; }
+    if (s === 'private') { token = ''; return s; }
     const f = fresh('xrb:tok:' + info.folder.id);
     if (f) { s = await ask(f); if (s === 'ok') { token = f; return s; } }
     token = ''; return s;
   } catch { return 'offline'; }
 }
-function screen(title, text, reload) {
-  $('msgTitle').textContent = title; $('msgText').textContent = text; $('msgBtn').style.display = reload ? '' : 'none';
+let msgGo = '';
+function screen(title, text, reload, go) {
+  $('msgTitle').textContent = title; $('msgText').textContent = text; $('msgBtn').style.display = reload || go ? '' : 'none';
+  msgGo = go || ''; $('msgBtn').textContent = go ? 'SIGN IN' : 'RELOAD';
   $('msg').classList.remove('hide'); $('join').classList.add('hide');
 }
-$('msgBtn').addEventListener('click', () => location.reload());
+$('msgBtn').addEventListener('click', () => { if (msgGo) location.href = msgGo; else location.reload(); });
+// A private board opens only for the signed-in instructor. Signing in brings them straight back here.
+function needSignIn() { dead = true; online = false; status(''); screen('PRIVATE BOARD', 'Only the instructor can open this board. Sign in and you will come straight back here.', false, 'admin/?next=' + slug); }
 function showJoin(needPw, note) {
   $('msg').classList.add('hide'); $('join').classList.remove('hide');
   $('joinTitle').textContent = info.name; $('joinSub').textContent = info.folder.name + (info.archived ? ' \u00b7 archived, read-only' : '');
@@ -845,6 +1078,7 @@ async function connect(first, assign) {
   if (!first) {
     const s = await lookup();
     if (s === 'missing') return removed();
+    if (s === 'private') return needSignIn();
     if (s === 'locked') return showJoin(true, 'The class password changed. Enter the new one.');
     if (s === 'offline') return again();
   }
@@ -866,7 +1100,7 @@ function handle(m, first) {
   switch (m.t) {
     case 'init': {
       online = true; retry = 0; status('');
-      me.shape = m.you.shape; me.color = m.you.color; me.name = m.you.name; me.admin = !!m.you.admin;
+      me.shape = m.you.shape; me.color = m.you.color; me.name = m.you.name; me.admin = !!m.you.admin; priv = !!m.you.priv;
       store.set('xrb:me', { uid: me.uid, name: me.name, shape: me.shape, color: me.color, room: slug });
       setMyCursor();
       [...users.keys()].forEach(removeUser); m.users.forEach(addUser);
@@ -874,7 +1108,8 @@ function handle(m, first) {
       [...notes.keys()].forEach((id) => { if (!m.notes.some((n) => n.id === id) && id !== keepEditing && !practice.has(id)) drop(id); });
       [...links.keys()].forEach((id) => { if (!practice.has(id)) dropLink(id); }); [...strokes.keys()].forEach(dropStroke);
       st = m.st; // so permissions are right while painting
-      m.notes.forEach((n) => { if (n.id === keepEditing) n.text = notes.get(n.id) ? notes.get(n.id).text : n.text; notes.set(n.id, n); paint(n); });
+      m.notes.forEach((n) => { if (n.id === keepEditing) n.text = notes.get(n.id) ? notes.get(n.id).text : n.text; notes.set(n.id, n); });
+      m.notes.forEach((n) => paint(n)); // after all are known, so cards inside stacks stay tucked away
       (m.links || []).forEach((l) => { links.set(l.id, l); paintLink(l); });
       (m.strokes || []).forEach((s) => { strokes.set(s.id, s); paintStroke(s); });
       // Anything done while offline is replayed on top of what the board has now.
@@ -890,6 +1125,7 @@ function handle(m, first) {
       applyState(m.st); roster();
       if (first) { $('tutBtn').classList.remove('hide'); fitAll(); if (innerWidth < 700 && view.s < 0.5) zoomAt(innerWidth / 2, (innerHeight - 90) / 2, 0.5 / view.s); hint(st.archived ? 'This board is archived. You can look, but not change it.' : 'You are the ' + COLOR_NAMES[me.color] + ' ' + SHAPES[me.shape][0] + '.' + (store.get('xrb:tutSeen') ? ' To upvote, tap a note and then its arrow, or double-tap it.' : ' New here? Press TUTORIAL at the top for a two-minute tour.'), 8000); }
       clearInterval(pingTimer); pingTimer = setInterval(() => { if (online) ws.send('ping'); }, 25000);
+      lastVisit = ''; visit();
       break;
     }
     case 'st': applyState(m.st); break;
@@ -904,6 +1140,18 @@ function handle(m, first) {
       paint(n); if (thread === n.id) renderThread(); break;
     }
     case 'del': drop(m.id); break;
+    case 'put': { // stacks: the server sends the changed cards whole
+      const list = m.notes || [];
+      list.forEach((n) => { if (gesture && gesture.n && gesture.n.id === n.id) gesture = null; notes.set(n.id, n); });
+      const S = m.fx ? notes.get(m.fx) : null; if (S && S.k === 'stack') sidx.set(S.id, Math.max(0, S.items.length - 1)); // the newest card shows on top
+      list.forEach((n) => paint(n));
+      list.forEach((n) => { if (n.k === 'stack') n.items.forEach((i) => { const c = notes.get(i); if (c) paint(c); }); });
+      links.forEach(paintLink);
+      if (S && els.get(S.id)) { const el = els.get(S.id); el.classList.remove('fuse'); void el.offsetWidth; el.classList.add('fuse'); setTimeout(() => el.classList.remove('fuse'), 700); }
+      if (pendingStack && notes.has(pendingStack)) { const id = pendingStack; pendingStack = null; openStack(id); $('svName').focus(); $('svName').select(); }
+      else if (sview && !$('stackView').classList.contains('hide')) renderStack();
+      syncDock(); break;
+    }
     case 'vote': { const n = notes.get(m.id); if (n) { n.votes = m.votes; paint(n); } break; }
     case 'cmt': { const n = notes.get(m.id); if (n) { n.cm = n.cm || []; if (!n.cm.some((c) => c.id === m.c.id)) n.cm.push(m.c); paint(n); if (thread === n.id) renderThread(); } break; }
     case 'cdel': { const n = notes.get(m.id); if (n) { n.cm = (n.cm || []).filter((c) => c.id !== m.cid); paint(n); if (thread === n.id) renderThread(); } break; }
@@ -958,6 +1206,10 @@ stage.addEventListener('pointerdown', (e) => {
     else { const was = sel === F.id; select(F.id); gesture = Object.assign(base, { type: 'fdrag', n: F, was, mem: membersOf(F), lx: w.x, ly: w.y, pdx: 0, pdy: 0 }); }
   }
   else if (lk && lk.getAttribute('data-id')) { gesture = null; selectLink(lk.getAttribute('data-id')); }
+  else if (n && t.closest('.sprev')) gesture = Object.assign(base, { type: 'sprev' });
+  else if (n && t.closest('.snext')) gesture = Object.assign(base, { type: 'snext' });
+  else if (n && t.closest('.sview')) gesture = Object.assign(base, { type: 'sview' });
+  else if (n && t.closest('.gbar') && canEdit(n)) { select(n.id); gesture = Object.assign(base, { type: 'gbar' }); }
   else if (n && t.closest('.cbtn')) gesture = Object.assign(base, { type: 'cbtn' });
   else if (n && t.closest('.ebtn')) gesture = Object.assign(base, { type: 'ebtn' });
   else if (n && t.closest('.vote')) { select(n.id); gesture = Object.assign(base, { type: 'vbtn' }); }
@@ -995,7 +1247,8 @@ stage.addEventListener('pointermove', (e) => {
   }
   if (!g.moved && Math.hypot(dx, dy) < (e.pointerType === 'mouse' ? 4 : 9)) return;
   g.moved = true;
-  if (g.type === 'cbtn' || g.type === 'ebtn' || g.type === 'vbtn' || g.type === 'xbtn' || g.type === 'vplay' || g.type === 'vstop') return;
+  if (g.type === 'gbar') return barTo(g.n, e.clientX, true);
+  if (['cbtn', 'ebtn', 'vbtn', 'xbtn', 'vplay', 'vstop', 'sprev', 'snext', 'sview'].includes(g.type)) return;
   if (g.type === 'more') { g.type = 'scroll'; g.top0 = els.get(g.n.id).querySelector('.txt').scrollTop; g.sy = e.clientY; return; } // a swipe that starts on the MORE marker scrolls too
   if (g.type === 'scroll') {
     const tx = els.get(g.n.id) && els.get(g.n.id).querySelector('.txt'); if (tx) { tx.scrollTop = g.top0 - (e.clientY - g.sy) / view.s; updateMore(g.n); }
@@ -1026,7 +1279,7 @@ stage.addEventListener('pointermove', (e) => {
   if (g.type === 'drag') { n.x = Math.round(w.x - g.ox); n.y = Math.round(w.y - g.oy); keepIn(n, C); p = { x: n.x, y: n.y }; }
   else if (n.k === 'img') { n.w = Math.round(clamp(Math.min(g.w0 + dx / view.s, maxW, maxH * n.ar), MIN_IMG, MAX_IMG)); n.h = Math.round(n.w / n.ar); p = { w: n.w }; }
   else if (n.k === 'yt') { n.w = Math.round(clamp(Math.min(g.w0 + dx / view.s, maxW, (maxH - VID_BAR) * 16 / 9), MIN_VID, MAX_IMG)); n.h = Math.round(n.w * 9 / 16) + VID_BAR; p = { w: n.w }; }
-  else { n.w = Math.round(clamp(Math.min(g.w0 + dx / view.s, maxW), MIN, MAX)); n.h = Math.round(clamp(Math.min(g.h0 + dy / view.s, maxH), MIN, MAX)); p = { w: n.w, h: n.h }; }
+  else { const L = limits(n); n.w = Math.round(clamp(Math.min(g.w0 + dx / view.s, maxW), L[0], L[1])); n.h = Math.round(clamp(Math.min(g.h0 + dy / view.s, maxH), L[2], L[3])); p = { w: n.w, h: n.h }; }
   later(n);
   const now = performance.now(); if (now - lastLive > 60) { lastLive = now; op({ t: 'upd', id: n.id, p, live: 1 }); }
 });
@@ -1069,10 +1322,13 @@ function up(e) {
   if (g.type === 'fresize') { lastTap = null; if (g.moved) op({ t: 'upd', id: g.n.id, p: { w: g.n.w, h: g.n.h } }); return; }
   if (g.type === 'flock') { lastTap = null; if (!g.moved && e.type !== 'pointercancel') toggleFrameLock(g.n.id); return; }
   if (g.type === 'fx') { lastTap = null; if (!g.moved && e.type !== 'pointercancel') askFrameDelete(g.n.id); return; }
-  if (g.moved) { if (g.type === 'drag' || g.type === 'resize') { finish(g); if (g.type === 'resize') paint(g.n); else tutSaw('moved', g.n.id); } else if (g.type === 'pan') tutSaw('pan'); lastTap = null; return; }
+  if (g.type === 'gbar') { lastTap = null; if (e.type !== 'pointercancel') barTo(g.n, e.clientX, false); return; }
+  if (g.moved) { if (g.type === 'drag' || g.type === 'resize') { finish(g); if (g.type === 'resize') paint(g.n); else { tutSaw('moved', g.n.id); if (e.type !== 'pointercancel') tryStack(g.n); } } else if (g.type === 'pan') tutSaw('pan'); lastTap = null; return; }
   if (e.type === 'pointercancel') return;
   if (g.type === 'cbtn') { lastTap = null; openThread(g.n.id); }
-  else if (g.type === 'ebtn') { lastTap = null; select(g.n.id); startEdit(g.n.id); }
+  else if (g.type === 'ebtn') { lastTap = null; select(g.n.id); editCard(g.n.id); }
+  else if (g.type === 'sprev' || g.type === 'snext') { lastTap = null; stackStep(g.n.id, g.type === 'sprev' ? -1 : 1); }
+  else if (g.type === 'sview') { lastTap = null; if (g.n.open) layOut(g.n.id, false); else openStack(g.n.id); }
   else if (g.type === 'vbtn') { lastTap = null; vote(g.n.id); }
   else if (g.type === 'xbtn') { lastTap = null; select(g.n.id); remove(); }
   else if (g.type === 'more') { lastTap = null; scrollNote(g.n, 'page'); }
@@ -1080,7 +1336,7 @@ function up(e) {
   else if (g.type === 'vstop') { lastTap = null; stopVideo(g.n.id); }
   else if (g.n && (g.type === 'drag' || g.type === 'pan' || g.type === 'scroll')) {
     const now = performance.now();
-    if (lastTap && lastTap.id === g.n.id && now - lastTap.t < 380) { lastTap = null; vote(g.n.id); }
+    if (lastTap && lastTap.id === g.n.id && now - lastTap.t < 380) { lastTap = null; if (g.n.k === 'stack') { if (!g.n.open) openStack(g.n.id); } else vote(g.n.id); }
     else lastTap = { id: g.n.id, t: now };
   } else lastTap = null;
 }
@@ -1107,13 +1363,17 @@ world.addEventListener('keydown', (e) => {
   const el = e.target.closest('.note'), n = el && notes.get(el.dataset.id); if (!n) return;
   const go = e.key === 'Enter' || e.key === ' ', step = e.shiftKey ? 50 : 10, arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
   if (go && e.target.closest('.cbtn')) openThread(n.id);
-  else if (go && e.target.closest('.ebtn')) { select(n.id); startEdit(n.id); }
+  else if (go && e.target.closest('.ebtn')) { select(n.id); editCard(n.id); }
+  else if (go && e.target.closest('.sprev')) stackStep(n.id, -1);
+  else if (go && e.target.closest('.snext')) stackStep(n.id, 1);
+  else if (go && e.target.closest('.sview')) { if (n.open) layOut(n.id, false); else openStack(n.id); }
+  else if (e.target.closest('.gbar') && arrow && arrow[0] && canEdit(n)) setProgress(n, n.pr + arrow[0] * 10);
   else if (go && e.target.closest('.vote')) vote(n.id);
   else if (go && e.target.closest('.xbtn')) { select(n.id); remove(); }
   else if (go && e.target.closest('.more')) scrollNote(n, 'page');
   else if (go && e.target.closest('.vplay')) playVideo(n.id);
   else if (e.target !== el) return;
-  else if (go) { select(n.id); if (!n.k && canEdit(n)) startEdit(n.id); else if (n.k === 'yt') playVideo(n.id); else openThread(n.id); }
+  else if (go) { select(n.id); if (n.k === 'stack') { if (!n.open) openStack(n.id); } else if (n.k === 'goal' && canEdit(n)) editGoal(n.id); else if (!n.k && canEdit(n)) startEdit(n.id); else if (n.k === 'yt') playVideo(n.id); else openThread(n.id); }
   else if (e.key === 'PageDown' || e.key === 'PageUp') scrollNote(n, (e.key === 'PageDown' ? 1 : -1) * 120);
   else if (e.key === 'u' || e.key === 'U') vote(n.id);
   else if (e.key === 'c' || e.key === 'C') openThread(n.id);
@@ -1122,8 +1382,8 @@ world.addEventListener('keydown', (e) => {
   e.preventDefault(); e.stopPropagation();
 });
 addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && tut.on && !editing && !e.target.closest('input, textarea') && ['fdel', 'bcast', 'vidAsk', 'tools'].every((id) => $(id).classList.contains('hide')) && !placing && !sel && !thread) { tutEnd(); return; }
-  if (e.key === 'Escape') { const open = ['fdel', 'bcast', 'vidAsk', 'tools'].find((id) => !$(id).classList.contains('hide')); if (open) { $(open).classList.add('hide'); e.preventDefault(); return; } }
+  if (e.key === 'Escape' && tut.on && !editing && !e.target.closest('input, textarea') && ['fdel', 'bcast', 'vidAsk', 'tools', 'goalAsk', 'stackView'].every((id) => $(id).classList.contains('hide')) && !placing && !sel && !thread) { tutEnd(); return; }
+  if (e.key === 'Escape') { const open = ['fdel', 'bcast', 'vidAsk', 'tools', 'goalAsk', 'stackView'].find((id) => !$(id).classList.contains('hide')); if (open) { $(open).classList.add('hide'); e.preventDefault(); return; } }
   if (editing || !me || e.target.closest('input, textarea')) return;
   const n = notes.get(sel);
   if (e.key === 'Delete' || e.key === 'Backspace') { if (!$('del').disabled) { e.preventDefault(); remove(); } }
@@ -1160,9 +1420,14 @@ $('file').addEventListener('change', () => { const f = $('file').files[0]; $('fi
 function remove() {
   const n = notes.get(sel), l = links.get(selLink);
   if (n && n.k === 'frame') return askFrameDelete(n.id);
+  if (n && n.k === 'stack' && canEdit(n)) {
+    const c = n.items.length;
+    if (c && !confirm('Unstack "' + n.name + '"? Its ' + c + ' card' + (c === 1 ? ' goes' : 's go') + ' back on the board. Nothing is deleted.')) return;
+    const id = n.id; drop(id); op({ t: 'del', id }); return;
+  }
   if (n && canEdit(n)) {
     // One stray tap should not lose real work: anything with content asks first.
-    const what = n.k === 'img' ? 'image' : n.k === 'yt' ? 'video' : n.k === 'poll' ? 'poll panel' : 'note', extra = (n.cm || []).length || (n.votes || []).length;
+    const what = n.k === 'img' ? 'image' : n.k === 'yt' ? 'video' : n.k === 'poll' ? 'poll panel' : n.k === 'goal' ? 'goal' : 'note', extra = (n.cm || []).length || (n.votes || []).length;
     if (!practice.has(n.id) && (n.k || n.text || extra) && !confirm('Delete this ' + what + (extra ? ' and its comments and upvotes' : '') + '? This cannot be undone.')) return;
     const id = n.id; drop(id); op({ t: 'del', id }); tutSaw('deleted', id);
   }
@@ -1224,6 +1489,7 @@ view.x = innerWidth / 2; view.y = innerHeight / 2; applyView(); syncDock();
   const s = await lookup();
   if (s === 'missing') return screen('BOARD NOT FOUND', 'Check the link with your instructor.');
   if (s === 'offline') return screen("CAN'T CONNECT", 'Check your connection, then reload.', true);
+  if (s === 'private') return needSignIn();
   showJoin(s === 'locked');
 })();
 })();

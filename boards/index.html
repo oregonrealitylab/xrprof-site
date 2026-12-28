@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="board.css?v=10">
+<link rel="stylesheet" href="board.css?v=11">
 </head>
 <body>
 <div id="stage"><div id="world"><svg id="links" aria-hidden="true"></svg><svg id="ink" aria-hidden="true"></svg></div></div>
@@ -23,6 +23,7 @@
 <div id="top" class="hud">
   <div class="box" style="display:flex;align-items:center;min-width:0"><a href="../" title="xrprof home">xrprof</a><span class="room" id="room"></span></div>
   <button id="toolsBtn" class="box chip solid hide" type="button">INSTRUCTOR TOOLS</button>
+  <button id="streak" class="box chip hide" type="button"></button>
   <button id="tutBtn" class="box chip hide" type="button">TUTORIAL</button>
   <button id="outBtn" class="box chip hide" type="button">OUTLINE</button>
   <button id="pollBtn" class="box chip alert hide" type="button">POLL</button>
@@ -38,6 +39,9 @@
   <button id="imgBtn" class="btn" type="button">+ IMAGE</button>
   <button id="vidBtn" class="btn" type="button">+ VIDEO</button>
   <button id="frameBtn" class="btn hide" type="button">+ ART BOARD</button>
+  <button id="stackBtn" class="btn hide" type="button">+ STACK</button>
+  <button id="goalBtn" class="btn hide" type="button">+ GOAL</button>
+  <button id="hdBtn" class="btn hide" type="button" title="Make the selected note a big heading, or a normal note again">HEADING</button>
   <button id="drawBtn" class="btn hide" type="button">DRAW</button>
   <button id="undoBtn" class="btn hide" type="button">UNDO</button>
   <div id="swatches" role="group" aria-label="Color"></div>
@@ -81,6 +85,7 @@
       <label class="tog"><input id="tDraw" type="checkbox"> Let everyone draw (off: only you)</label>
       <label class="tog"><input id="tVideo" type="checkbox"> Let everyone add YouTube videos (off: only you)</label>
       <label class="tog"><input id="tFrame" type="checkbox"> Let everyone add art boards (off: only you)</label>
+      <label class="tog"><input id="tStack" type="checkbox"> Let everyone make stacks of notes (off: only you)</label>
       <div class="row"><button id="tExport" class="btn" type="button">EXPORT AS IMAGE</button><button id="tClearInk" class="btn warn" type="button">ERASE ALL DRAWINGS</button></div>
     </section>
     <section>
@@ -119,6 +124,29 @@
   </form>
 </div>
 
+<div id="goalAsk" class="overlay hide">
+  <form class="box card" id="goalForm" autocomplete="off" role="dialog" aria-modal="true" aria-label="Goal" style="width:min(440px,100%);text-align:left">
+    <h1 style="font-size:24px;margin-bottom:12px">GOAL</h1>
+    <label for="gText">What will be true, and how will you measure it?</label>
+    <textarea id="gText" class="in" maxlength="200" rows="3" placeholder="e.g. Submit two papers by May 15"></textarea>
+    <label for="gDue" style="margin-top:12px">Target date</label>
+    <input id="gDue" class="in" type="date" style="width:100%">
+    <label for="gPr" style="margin-top:12px">Progress: <b id="gPrOut">0%</b></label>
+    <input id="gPr" type="range" min="0" max="100" step="5" value="0" style="width:100%;accent-color:#7ee8c7">
+    <div style="display:flex;gap:8px;margin-top:16px"><button id="gCancel" class="btn" type="button" style="flex:1;padding:10px">CANCEL</button><button class="big" type="submit" style="flex:2">SAVE</button></div>
+  </form>
+</div>
+
+<div id="stackView" class="overlay hide">
+  <div class="box card" role="dialog" aria-modal="true" aria-label="Stack">
+    <header><input id="svName" class="in" maxlength="40" aria-label="Stack name"><span id="svCount"></span><button id="svClose" class="x" type="button" aria-label="Close stack">X</button></header>
+    <div id="svMain"><button id="svPrev" class="btn" type="button" aria-label="Previous card">&#9664;</button><div id="svCard" aria-live="polite"></div><button id="svNext" class="btn" type="button" aria-label="Next card">&#9654;</button></div>
+    <div id="svBy"></div>
+    <div id="svGrid"></div>
+    <div id="svActs"><button id="svEarlier" class="btn" type="button">&#9664; MOVE EARLIER</button><button id="svLater" class="btn" type="button">MOVE LATER &#9654;</button><button id="svOut" class="btn" type="button">TAKE OUT OF STACK</button><button id="svLay" class="btn solid" type="button">LAY OUT ON BOARD</button></div>
+  </div>
+</div>
+
 <div id="fdel" class="overlay hide">
   <div class="box card" role="alertdialog" aria-modal="true" aria-labelledby="fdTitle" aria-describedby="fdText" style="width:min(440px,100%)">
     <h1 id="fdTitle" style="font-size:22px">DELETE ART BOARD?</h1>
@@ -154,7 +182,7 @@
   <div class="box card"><h1 id="msgTitle">LOADING</h1><p id="msgText">Finding your board...</p><button id="msgBtn" class="big" type="button" style="display:none">RELOAD</button></div>
 </div>
 
-<script src="pixelart.js?v=10"></script>
-<script src="board.js?v=10"></script>
+<script src="pixelart.js?v=11"></script>
+<script src="board.js?v=11"></script>
 </body>
 </html>

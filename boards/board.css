@@ -355,3 +355,73 @@ body.framing #stage{cursor:crosshair!important}
 .note.practice .by{opacity:1;border-color:#ffe066;color:#ffe066}
 @media (pointer:coarse){#tut header .x{width:44px;height:44px}#tut .btn{min-height:44px;font-size:14px}}
 @media (max-width:640px){#tut{top:calc(max(10px,env(safe-area-inset-top)) + 104px)}#tut p{font-size:15px}}
+
+/* ---------- headings: big text on a note ---------- */
+.note.hd .txt,.note.hd textarea{font-size:44px;line-height:1.1;font-weight:700;padding:14px 16px}
+
+/* ---------- goal cards ---------- */
+.note.goal{background:#020303;color:var(--ink);outline:2px solid var(--ink);display:flex;flex-direction:column;padding:10px 12px}
+.note.goal.done{outline-color:#7ee8c7}
+.gtop{display:flex;align-items:center;gap:8px;font-size:12px;letter-spacing:1px;flex:none}
+.gtop b{background:#7ee8c7;color:#10130f;padding:1px 6px 2px}
+.gdue{opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gtxt{flex:1;min-height:0;overflow:hidden;font-size:17px;line-height:1.22;font-weight:500;margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.gtxt:empty::before{content:"Press EDIT to write your goal";opacity:.5}
+.gfoot{display:flex;align-items:center;gap:10px;flex:none}
+.gbar{flex:1;height:18px;border:2px solid var(--ink);position:relative}
+.note.goal.mine .gbar{cursor:pointer}
+.gbar i{display:block;height:100%;background:#7ee8c7;pointer-events:none}
+.gpct{font-size:15px;min-width:46px;text-align:right}
+.note.goal.mine:hover .ebtn,.note.goal.mine.sel .ebtn,.note.goal.own .ebtn{display:flex}
+.note.goal .vote{display:none!important}
+@media (pointer:coarse){.gbar{height:24px}.gbar::before{content:"";position:absolute;inset:-12px -4px}}
+
+/* ---------- the daily streak ---------- */
+#streak{display:flex;align-items:center;gap:7px;border-color:#7ee8c7;color:#7ee8c7}
+#streak .ebar{display:block;width:84px;height:12px;border:2px solid #7ee8c7}
+#streak .ebar i{display:block;height:100%;background:#7ee8c7;transition:width .8s steps(8)}
+#streak.up{animation:pop .5s steps(4) 2}
+
+/* ---------- stacks ---------- */
+.note.stack{background:#10130f;color:var(--ink);outline:2px solid var(--ink);box-shadow:4px 4px 0 #10130f,6px 6px 0 var(--ink),10px 10px 0 #10130f,12px 12px 0 var(--ink)}
+.note.stack.sel{box-shadow:0 0 0 5px #10130f,6px 6px 0 5px var(--ink),12px 12px 0 5px #10130f}
+.note.stack.open{box-shadow:5px 5px 0 rgba(0,0,0,.55)}
+.shead{position:absolute;left:0;right:0;top:0;height:46px;display:flex;align-items:center;gap:8px;padding:0 10px;border-bottom:2px solid var(--ink);font-size:14px}
+.note.stack.open .shead{border-bottom:0}
+.sname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:.5px}
+.scount{flex:none;font-size:12px;opacity:.8;white-space:nowrap}
+.sbody{position:absolute;left:0;right:0;top:46px;bottom:0;overflow:hidden;color:#10130f}
+.stxt{display:block;padding:12px;font-size:17px;line-height:1.22;font-weight:500;white-space:pre-wrap;overflow-wrap:anywhere}
+.sempty{display:block;padding:14px;color:var(--ink);opacity:.65;font-size:14px;line-height:1.3}
+.sbody canvas,#svCard canvas,.svt canvas{width:100%;height:100%;object-fit:contain;display:block;image-rendering:pixelated;pointer-events:none}
+.sview,.sprev,.snext{position:absolute;background:#10130f;color:var(--ink);border:2px solid var(--ink);font-weight:700;cursor:pointer;display:grid;place-items:center;transform:scale(var(--inv,1))}
+.sview{left:50%;top:-17px;margin-left:-52px;width:104px;height:28px;font-size:12px;letter-spacing:.5px;transform-origin:center bottom;white-space:nowrap}
+.sprev,.snext{top:calc(50% + 5px);width:36px;height:36px;font-size:15px;display:none}
+.sprev{left:-44px;transform-origin:right center}.snext{right:-44px;transform-origin:left center}
+.note.stack.many .sprev,.note.stack.many .snext{display:grid}
+.sview:hover,.sprev:hover,.snext:hover{background:var(--ink);color:#10130f;border-color:#10130f}
+.note.stack.open .sbody,.note.stack.open .handle{display:none!important}
+.note.stack .vote,.note.stack .cbtn,.note.stack .ebtn,.note.stack .port{display:none!important}
+.sdeck{position:absolute;left:0;right:0;top:46px;bottom:0;pointer-events:none;opacity:0;border:3px solid var(--ink);background:rgba(242,245,238,.3)}
+.note.stack.fuse{animation:fuse .5s steps(6)}
+.note.stack.fuse .sdeck{animation:fly .45s ease-out}
+@keyframes fuse{0%{scale:1.2}55%{scale:.95}100%{scale:1}}
+@keyframes fly{0%{opacity:1;transform:translate(70px,-56px) rotate(10deg)}75%{opacity:1}100%{opacity:0;transform:none}}
+@media (pointer:coarse){.sprev,.snext{width:44px;height:44px}.sprev{left:-52px}.snext{right:-52px}.sview{height:38px;top:-24px;width:118px;margin-left:-59px;font-size:13px}}
+#stackView,#goalAsk{z-index:61}
+#stackView .card{width:min(580px,100%);padding:0;text-align:left;max-height:calc(100vh - 40px - var(--kb,0px));display:flex;flex-direction:column}
+#stackView header{display:flex;align-items:center;gap:10px;padding:10px;border-bottom:2px solid var(--line)}
+#stackView header .in{font-weight:700}
+#svCount{flex:none;font-size:14px;opacity:.8;white-space:nowrap}
+#svMain{display:flex;align-items:center;gap:8px;padding:12px 10px 4px;min-height:0}
+#svCard{flex:1;min-width:0;height:min(300px,36vh);overflow:auto;color:#10130f;outline:2px solid var(--ink);-webkit-user-select:text;user-select:text}
+#svCard .stxt{font-size:20px;padding:16px}
+#svMain .btn{flex:none;width:46px;height:70px;padding:0;font-size:18px}
+#svBy{padding:6px 12px 8px;font-size:13px;opacity:.75;text-align:center}
+#svGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:10px;padding:10px 12px;overflow-y:auto;border-top:2px solid var(--line);min-height:70px;flex:1}
+.svt{height:84px;padding:0;border:2px solid #10130f;outline:3px solid transparent;overflow:hidden;text-align:left;color:#10130f;background:#10130f}
+.svt .stxt{font-size:11px;padding:5px;line-height:1.15}
+.svt.on{outline-color:#ffe066}
+#svActs{display:flex;flex-wrap:wrap;gap:8px;padding:10px 12px 12px;border-top:2px solid var(--line)}
+#svActs .btn{font-size:13px}
+#goalAsk textarea.in{min-height:70px}

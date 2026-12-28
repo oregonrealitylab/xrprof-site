@@ -50,6 +50,9 @@ code{font-family:"Courier New",monospace;background:rgba(242,245,238,.14);paddin
 .tag{font-size:12px;padding:2px 7px 3px;border:2px solid var(--line);white-space:nowrap}
 .tag.on{border-color:#7ee8c7;color:#7ee8c7}
 .tag.off{border-color:var(--warn);color:var(--warn)}
+.tag.me{border-color:#ffe066;color:#ffe066}
+select.field{appearance:none;-webkit-appearance:none}
+.folder>footer{display:flex;gap:8px;flex-wrap:wrap}
 .acts{display:flex;gap:6px;flex-wrap:wrap}
 .board{display:grid;grid-template-columns:1fr auto;gap:6px 12px;padding:12px 14px;border-bottom:1px dashed var(--line);align-items:center}
 .board .nm{font-size:18px;font-weight:700;overflow-wrap:anywhere}
@@ -74,7 +77,7 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
 <main>
   <header class="top">
     <h1><a href="../../">xrprof</a> <span>/ boards / instructor</span></h1>
-    <div class="acts"><button id="newFolder" class="btn solid hide" type="button">+ NEW CLASS FOLDER</button><button id="out" class="btn hide" type="button">SIGN OUT</button></div>
+    <div class="acts"><button id="newFolder" class="btn solid hide" type="button">+ NEW CLASS FOLDER</button><button id="newPrivate" class="btn hide" type="button">+ NEW PRIVATE FOLDER</button><button id="out" class="btn hide" type="button">SIGN OUT</button></div>
   </header>
 
   <form id="login" class="box hide" autocomplete="on">
@@ -141,7 +144,7 @@ function toast(text) { const t = $('toast'); t.textContent = text; t.classList.a
 /* ---------- sign in ---------- */
 function show(signedIn) {
   $('login').classList.toggle('hide', signedIn); $('app').classList.toggle('hide', !signedIn);
-  $('out').classList.toggle('hide', !signedIn); $('newFolder').classList.toggle('hide', !signedIn);
+  $('out').classList.toggle('hide', !signedIn); $('newFolder').classList.toggle('hide', !signedIn); $('newPrivate').classList.toggle('hide', !signedIn);
   if (!signedIn) setTimeout(() => $('lpw').focus(), 50);
 }
 function signOut() { tok = ''; try { localStorage.removeItem(KEY); } catch {} show(false); }
@@ -151,7 +154,11 @@ $('login').addEventListener('submit', async (e) => {
   try {
     const j = await api('POST', '/api/admin/login', { password: $('lpw').value });
     tok = j.token; try { localStorage.setItem(KEY, JSON.stringify({ t: j.token, e: j.exp })); } catch {}
-    $('lpw').value = ''; show(true); load();
+    $('lpw').value = '';
+    // Sent here by a private board: go straight back to it.
+    const next = new URLSearchParams(location.search).get('next') || '';
+    if (/^[a-z0-9-]{1,48}$/.test(next)) { location.href = linkFor(next); return; }
+    show(true); load();
   } catch (err) {
     if (err.code === 'not-configured') $('setup').classList.remove('hide'); else $('lerr').textContent = err.message;
   }
@@ -164,13 +171,14 @@ function ask(o, action) {
   $('derr').textContent = ''; $('dok').textContent = o.ok || 'SAVE'; $('dok').className = 'btn ' + (o.danger ? 'warn' : 'solid');
   const box = $('dfields'); box.textContent = ''; dFields = o.fields || [];
   dFields.forEach((f) => {
-    const l = el('label', '', f.label), i = el('input', 'field');
-    i.id = 'd_' + f.key; l.htmlFor = i.id; i.maxLength = f.max || 60; i.value = f.value || ''; i.placeholder = f.placeholder || ''; i.required = !!f.required;
-    i.autocapitalize = 'off'; i.spellcheck = false;
+    const l = el('label', '', f.label), i = el(f.options ? 'select' : 'input', 'field');
+    i.id = 'd_' + f.key; l.htmlFor = i.id;
+    if (f.options) f.options.forEach((o) => { const op = el('option', '', o.name); op.value = o.id; i.append(op); });
+    else { i.maxLength = f.max || 60; i.value = f.value || ''; i.placeholder = f.placeholder || ''; i.required = !!f.required; i.autocapitalize = 'off'; i.spellcheck = false; }
     box.append(l, i);
   });
   dAction = action; $('dlg').showModal();
-  const first = box.querySelector('input'); if (first) { first.focus(); first.select(); }
+  const first = box.querySelector('input, select'); if (first) { first.focus(); if (first.select) first.select(); }
 }
 $('dcancel').addEventListener('click', () => $('dlg').close());
 $('dform').addEventListener('submit', async (e) => {
@@ -189,12 +197,13 @@ async function copy(text, input) {
 }
 function folderCard(f) {
   const card = el('section', 'folder box'), head = el('header'), acts = el('div', 'acts');
-  head.append(el('h2', '', f.name), el('span', 'tag ' + (f.locked ? 'on' : 'off'), f.locked ? 'PASSWORD SET' : 'NO PASSWORD'));
-  acts.append(
+  head.append(el('h2', '', f.name), f.private ? el('span', 'tag me', 'PRIVATE \u00b7 ONLY YOU') : el('span', 'tag ' + (f.locked ? 'on' : 'off'), f.locked ? 'PASSWORD SET' : 'NO PASSWORD'));
+  if (!f.private) acts.append(
     btn(f.locked ? 'CHANGE PASSWORD' : 'SET PASSWORD', '', () => ask({ title: 'Password for ' + f.name, ok: 'SAVE',
       note: 'Students type this once to enter any board in this folder. Changing it signs everyone out of this folder. Leave it empty for no password.',
       fields: [{ key: 'password', label: 'New class password', max: 64, placeholder: 'e.g. tide-pool-42' }] },
-      (v) => api('PATCH', '/api/admin/folders/' + f.id, { password: v.password }))),
+      (v) => api('PATCH', '/api/admin/folders/' + f.id, { password: v.password }))));
+  acts.append(
     btn('RENAME', '', () => ask({ title: 'Rename folder', fields: [{ key: 'name', label: 'Folder name', value: f.name, max: 40, required: true }] },
       (v) => api('PATCH', '/api/admin/folders/' + f.id, { name: v.name }))),
     btn('DELETE', 'warn', () => ask({ title: 'Delete ' + f.name + '?', ok: 'DELETE FOLDER', danger: true,
@@ -205,7 +214,7 @@ function folderCard(f) {
   f.boards.forEach((b) => {
     const row = el('div', 'board'), left = el('div'), a = el('div', 'acts'), link = el('div', 'link'), input = el('input');
     const nm = el('div', 'nm', b.name); if (b.archived) { nm.append(' '); nm.append(el('span', 'tag', 'ARCHIVED \u00b7 READ-ONLY')); }
-    left.append(nm, el('div', 'meta', b.notes + ' note' + (b.notes === 1 ? '' : 's') + ' \u00b7 ' + b.people + ' here now'));
+    left.append(nm, el('div', 'meta', b.notes + ' item' + (b.notes === 1 ? '' : 's') + (f.private ? ' \u00b7 the link opens only while you are signed in' : ' \u00b7 ' + b.people + ' here now')));
     input.readOnly = true; input.value = linkFor(b.slug); input.setAttribute('aria-label', 'Link to ' + b.name);
     input.addEventListener('focus', () => input.select());
     link.append(input, btn('COPY LINK', 'solid', () => copy(input.value, input)));
@@ -228,12 +237,17 @@ function folderCard(f) {
   const foot = el('footer');
   foot.append(btn('+ NEW BOARD', 'solid', () => ask({ title: 'New board in ' + f.name, ok: 'CREATE', fields: [{ key: 'name', label: 'Board name', max: 60, required: true, placeholder: 'e.g. Week 3: Presence' }] },
     (v) => api('POST', '/api/admin/boards', { folder: f.id, name: v.name }))));
+  if (templates.length) foot.append(btn('+ NEW FROM TEMPLATE', '', () => ask({ title: 'New board from a template in ' + f.name, ok: 'CREATE',
+    note: templates[0].about + (f.private ? '' : ' This folder is shared: everyone with the class password will see the board. For a board only you can open, use a private folder.'),
+    fields: [{ key: 'template', label: 'Template', options: templates }, { key: 'name', label: 'Board name', max: 60, placeholder: 'Leave empty to use the template name' }] },
+    (v) => api('POST', '/api/admin/boards', { folder: f.id, template: v.template, name: v.name.trim() || (templates.find((t) => t.id === v.template) || templates[0]).name }))));
   card.append(foot);
   return card;
 }
+let templates = [];
 async function load() {
   try {
-    const t = await api('GET', '/api/admin/tree'), tree = $('tree');
+    const t = await api('GET', '/api/admin/tree'), tree = $('tree'); templates = t.templates || [];
     tree.textContent = ''; t.folders.forEach((f) => tree.append(folderCard(f)));
     $('none').classList.toggle('hide', t.folders.length > 0);
   } catch (err) { if (tok) toast(err.message); }
@@ -242,6 +256,10 @@ $('newFolder').addEventListener('click', () => ask({ title: 'New class folder', 
   note: 'One folder per class. Every board in it shares the same password.',
   fields: [{ key: 'name', label: 'Class name', max: 40, required: true, placeholder: 'e.g. J 462 Winter' }, { key: 'password', label: 'Class password', max: 64, required: true, placeholder: 'e.g. tide-pool-42' }] },
   (v) => api('POST', '/api/admin/folders', { name: v.name, password: v.password })));
+$('newPrivate').addEventListener('click', () => ask({ title: 'New private folder', ok: 'CREATE',
+  note: 'Boards in a private folder open only while you are signed in here as the instructor. There is no password to share, and the link shows nothing to anyone else.',
+  fields: [{ key: 'name', label: 'Folder name', max: 40, required: true, placeholder: 'e.g. My planning' }] },
+  (v) => api('POST', '/api/admin/folders', { name: v.name, private: true })));
 const refresh = () => { if (tok && !$('dlg').open && document.visibilityState === 'visible') load(); };
 addEventListener('focus', refresh); document.addEventListener('visibilitychange', refresh);
 
