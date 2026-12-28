@@ -69,7 +69,7 @@ body.placing #stage,body.drawing #stage{cursor:crosshair!important}
 .note .vote.on{display:flex}
 .note .vote.mine{background:var(--ink);color:#10130f;border-color:#10130f}
 .note .vote.pop{animation:pop .28s steps(4)}
-@keyframes pop{0%{transform:scale(1)}50%{transform:scale(1.5)}100%{transform:scale(1)}}
+@keyframes pop{50%{scale:1.5}}
 .note .cbtn{left:-12px;cursor:pointer;padding:4px 7px 4px 6px}
 .note .cbtn.has,.note:hover .cbtn,.note.sel .cbtn{display:flex}
 .note .cbtn span:empty{display:none}
@@ -269,3 +269,43 @@ body.ro .note .vote:not(.on){display:none}
 /* the author label sits beside the EDIT button, not under it */
 .note .by{left:62px}
 @media (pointer:coarse){.note .by{left:86px}}
+
+/* ---------- delete button on each card (its author and the instructor) ---------- */
+.note .xbtn{right:-14px;top:-17px;width:34px;height:34px;padding:0;justify-content:center;background:var(--warn);color:#10130f;border-color:#10130f;
+  font-size:19px;cursor:pointer;box-shadow:3px 3px 0 rgba(0,0,0,.5)}
+.note.mine:hover .xbtn,.note.mine.sel .xbtn{display:flex}
+.note .xbtn:hover{background:#fff}
+.note.mine .vote{right:26px}
+body.ro .xbtn{display:none!important}
+/* ---------- long notes: scroll to read once selected ---------- */
+.note .more{position:absolute;right:14px;bottom:5px;padding:2px 6px 3px;background:#10130f;color:var(--ink);font-size:11px;font-weight:700;letter-spacing:.5px;cursor:pointer;display:none}
+.note.long .more{display:block}
+@media (pointer:coarse){
+  .note .xbtn{width:44px;height:44px;right:-18px;top:-24px;font-size:23px}
+  .note.mine .vote{right:34px}
+  .note .more{right:22px;bottom:6px;font-size:13px;padding:5px 8px 6px}
+  .note .more::before{content:"";position:absolute;inset:-9px}
+}
+
+/* ---------- controls on a card keep a usable size when the board is zoomed out ---------- */
+.note .badge,.port,.note .handle,.note .by,.note .more{transform:scale(var(--inv,1))}
+.note .cbtn{transform-origin:12px 14px}
+.note .ebtn{transform-origin:12px calc(100% - 14px)}
+.note .vote{transform-origin:calc(100% - 12px) 14px}
+.note.mine .vote{transform-origin:calc(100% + 26px) 14px}
+.note .xbtn{transform-origin:20px 17px}
+.note .by{transform-origin:-62px -8px}
+.note .more{transform-origin:calc(100% + 14px) calc(100% + 5px)}
+@media (pointer:coarse){
+  .note .cbtn{transform-origin:14px 20px}
+  .note .ebtn{transform-origin:14px calc(100% - 20px)}
+  .note .vote{transform-origin:calc(100% - 14px) 20px}
+  .note.mine .vote{transform-origin:calc(100% + 34px) 20px}
+  .note .xbtn{transform-origin:26px 24px}
+  .note .by{transform-origin:-86px -8px}
+  .note .more{transform-origin:calc(100% + 22px) calc(100% + 6px)}
+}
+
+/* The board handles every touch on a card itself (a card's text is a scroll area, which would otherwise let the browser claim the swipe). */
+#world,#world *{touch-action:none}
+.note textarea{touch-action:pan-y}

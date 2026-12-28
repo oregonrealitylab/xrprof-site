@@ -62,6 +62,7 @@ const canVideo = () => canWrite() && (me.admin || st.videoAll !== false);
 const toWorld = (sx, sy) => ({ x: (sx - view.x) / view.s, y: (sy - view.y) / view.s });
 function applyView() {
   world.style.transform = 'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.s + ')';
+  world.style.setProperty('--inv', clamp(1 / view.s, 0.7, 1.6).toFixed(3)); // buttons on cards shrink and grow less than the board does
   const g = 28 * view.s;
   stage.style.backgroundSize = g + 'px ' + g + 'px';
   stage.style.backgroundPosition = view.x + 'px ' + view.y + 'px';
@@ -112,13 +113,17 @@ function paint(n) {
       BoardImage.draw(cv, n.p || '', 16 / 9); pl.innerHTML = PLAY; pl.setAttribute('role', 'button'); pl.setAttribute('aria-label', 'Play video'); stop.type = 'button';
       v.append(cv, pl); bar.append(mk('b', '', 'YOUTUBE'), mk('span', '', n.title || 'YouTube video'), stop); el.append(v, bar);
     }
-    else { el.classList.add('tn'); el.append(mk('div', 'txt')); }
+    else {
+      const more = mk('div', 'more'); more.setAttribute('role', 'button'); more.setAttribute('aria-label', 'Scroll this note'); more.tabIndex = 0;
+      el.classList.add('tn'); el.append(mk('div', 'txt'), more);
+    }
     const vote = mk('div', 'badge vote'); vote.innerHTML = UP + '<span></span>';
     const cbtn = mk('div', 'badge cbtn'); cbtn.innerHTML = BUBBLE + '<span></span>'; cbtn.setAttribute('role', 'button');
     const ebtn = mk('div', 'badge ebtn'); ebtn.innerHTML = PENCIL + '<span>EDIT</span>'; ebtn.setAttribute('role', 'button'); ebtn.setAttribute('aria-label', 'Edit this note');
+    const xbtn = mk('div', 'badge xbtn', 'X'); xbtn.setAttribute('role', 'button'); xbtn.setAttribute('aria-label', 'Delete this ' + (n.k === 'img' ? 'image' : n.k === 'yt' ? 'video' : n.k === 'poll' ? 'poll panel' : 'note'));
     vote.setAttribute('role', 'button'); el.tabIndex = 0; el.setAttribute('role', 'group');
-    [vote, cbtn, ebtn, el.querySelector('.vplay')].forEach((b) => { if (b) b.tabIndex = 0; });
-    el.append(vote, cbtn, ebtn, mk('div', 'by'), mk('div', 'handle'));
+    [vote, cbtn, ebtn, xbtn, el.querySelector('.vplay')].forEach((b) => { if (b) b.tabIndex = 0; });
+    el.append(vote, cbtn, ebtn, xbtn, mk('div', 'by'), mk('div', 'handle'));
     for (let s = 0; s < 4; s++) { const p = mk('div', 'port p' + s); p.dataset.s = s; el.append(p); }
     world.append(el); els.set(n.id, el); el.style.zIndex = ++ztop;
   }
@@ -143,7 +148,21 @@ function paint(n) {
   const c = el.querySelector('.cbtn'), cc = (n.cm || []).length;
   c.classList.toggle('has', cc > 0); c.lastChild.textContent = cc || '';
   c.setAttribute('aria-label', cc ? cc + ' comments, open thread' : 'Add a comment');
+  updateMore(n);
   el.setAttribute('aria-label', (n.k === 'img' ? 'Image' : n.k === 'yt' ? 'Video: ' + n.title : n.k === 'poll' ? 'Poll results: ' + n.q : 'Note') + ' by ' + n.by.name + (!n.k && n.text ? ': ' + n.text : '') + '. ' + count + ' upvotes, ' + cc + ' comments.');
+}
+// A note with more text than fits shows a MORE marker; once the note is selected its text can be scrolled.
+function updateMore(n) {
+  const el = n && els.get(n.id); if (!el || n.k) return;
+  const t = el.querySelector('.txt'), m = el.querySelector('.more'), over = t.scrollHeight - t.clientHeight > 2;
+  el.classList.toggle('long', over && editing !== n.id);
+  m.textContent = t.scrollTop + t.clientHeight < t.scrollHeight - 2 ? 'MORE \u25BC' : '\u25B2 TOP';
+}
+function scrollNote(n, by) { // by: pixels, or 'page' to step down and wrap back to the top
+  const el = n && els.get(n.id); if (!el || n.k) return;
+  const t = el.querySelector('.txt'), end = t.scrollTop + t.clientHeight >= t.scrollHeight - 2;
+  t.scrollTop = by === 'page' ? (end ? 0 : t.scrollTop + Math.max(40, t.clientHeight - 44)) : t.scrollTop + by;
+  updateMore(n);
 }
 function drop(id) {
   const el = els.get(id); if (el) el.remove(); els.delete(id); notes.delete(id);
@@ -154,7 +173,7 @@ function select(id) {
   if (id && selLink) selectLink(null);
   if (sel === id) return;
   const prev = sel; sel = id;
-  if (prev && notes.has(prev)) paint(notes.get(prev));
+  if (prev && notes.has(prev)) { const t = els.get(prev).querySelector('.txt'); if (t) t.scrollTop = 0; paint(notes.get(prev)); }
   if (id && notes.has(id)) { const n = notes.get(id); els.get(id).style.zIndex = ++ztop; paint(n); if (!n.k && canEdit(n)) setColor(n.c, false); }
   syncDock();
 }
@@ -427,7 +446,7 @@ function setMyCursor() {
     stage.style.cursor = 'image-set(url("' + a.url + '") 1x, url("' + b.url + '") 2x)' + a.hot;
   } catch {}
 }
-if (document.fonts && document.fonts.ready) document.fonts.ready.then(setMyCursor);
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { setMyCursor(); notes.forEach(updateMore); });
 let lastSent = 0, pendingCur = null, curTimer = 0;
 function sendCursor(sx, sy) {
   const w = toWorld(sx, sy); pendingCur = { t: 'cur', x: Math.round(w.x), y: Math.round(w.y) };
@@ -733,7 +752,7 @@ function handle(m, first) {
 
 /* ---------- pointer input: mouse, pen and touch ---------- */
 const pts = new Map();
-let gesture = null, pinch = null, lastTap = null, lastLive = 0;
+let gesture = null, pinch = null, lastTap = null, lastLive = 0, scrollTipShown = false;
 function cancelTemp(g) { if (g && g.el) g.el.remove(); document.body.classList.remove('linking'); }
 stage.addEventListener('pointerdown', (e) => {
   if (!me || e.target.closest('textarea')) return;
@@ -749,7 +768,7 @@ stage.addEventListener('pointerdown', (e) => {
   }
   if (pts.size > 2) return;
   const t = e.target, noteEl = t.closest('.note'), n = noteEl && notes.get(noteEl.dataset.id), w = toWorld(e.clientX, e.clientY), lk = t.closest('.lk');
-  const base = { id: e.pointerId, sx: e.clientX, sy: e.clientY, moved: false, n: n || null };
+  const base = { id: e.pointerId, sx: e.clientX, sy: e.clientY, moved: false, n: n || null }, wasSel = !!n && sel === n.id;
   if (drawMode && canDraw()) {
     const el = svg('path', 'sk'); el.setAttribute('stroke', NOTE_COLORS[noteColor]); inkSvg.append(el);
     gesture = Object.assign(base, { type: 'draw', n: null, pts: [Math.round(w.x), Math.round(w.y)], el }); el.setAttribute('d', pathOf(gesture.pts));
@@ -759,6 +778,8 @@ stage.addEventListener('pointerdown', (e) => {
   else if (n && t.closest('.cbtn')) gesture = Object.assign(base, { type: 'cbtn' });
   else if (n && t.closest('.ebtn')) gesture = Object.assign(base, { type: 'ebtn' });
   else if (n && t.closest('.vote')) { select(n.id); gesture = Object.assign(base, { type: 'vbtn' }); }
+  else if (n && t.closest('.xbtn')) gesture = Object.assign(base, { type: 'xbtn' });
+  else if (n && t.closest('.more')) { select(n.id); gesture = Object.assign(base, { type: 'more' }); }
   else if (n && t.closest('.vplay')) { select(n.id); gesture = Object.assign(base, { type: 'vplay' }); }
   else if (n && t.closest('.vstop')) gesture = Object.assign(base, { type: 'vstop' });
   else if (n && t.closest('.port') && canWrite()) {
@@ -766,6 +787,8 @@ stage.addEventListener('pointerdown', (e) => {
     gesture = Object.assign(base, { type: 'link', from: { n: n.id, s: +t.closest('.port').dataset.s }, el: linkEl('temp') });
   }
   else if (n && t.closest('.handle') && canEdit(n)) gesture = Object.assign(base, { type: 'resize', w0: n.w, h0: n.h });
+  else if (n && wasSel && e.pointerType !== 'mouse' && noteEl.classList.contains('long')) // touch: a selected long note scrolls under the finger
+    gesture = Object.assign(base, { type: 'scroll', top0: noteEl.querySelector('.txt').scrollTop });
   else if (n) { select(n.id); gesture = canMove(n) ? Object.assign(base, { type: 'drag', ox: w.x - n.x, oy: w.y - n.y }) : Object.assign(base, { type: 'pan', vx: view.x, vy: view.y }); }
   else { select(null); selectLink(null); gesture = Object.assign(base, { type: 'pan', vx: view.x, vy: view.y }); }
 });
@@ -789,7 +812,13 @@ stage.addEventListener('pointermove', (e) => {
   }
   if (!g.moved && Math.hypot(dx, dy) < (e.pointerType === 'mouse' ? 4 : 9)) return;
   g.moved = true;
-  if (g.type === 'cbtn' || g.type === 'ebtn' || g.type === 'vbtn' || g.type === 'vplay' || g.type === 'vstop') return;
+  if (g.type === 'cbtn' || g.type === 'ebtn' || g.type === 'vbtn' || g.type === 'xbtn' || g.type === 'vplay' || g.type === 'vstop') return;
+  if (g.type === 'more') { g.type = 'scroll'; g.top0 = els.get(g.n.id).querySelector('.txt').scrollTop; g.sy = e.clientY; return; } // a swipe that starts on the MORE marker scrolls too
+  if (g.type === 'scroll') {
+    const tx = els.get(g.n.id) && els.get(g.n.id).querySelector('.txt'); if (tx) { tx.scrollTop = g.top0 - (e.clientY - g.sy) / view.s; updateMore(g.n); }
+    if (!scrollTipShown) { scrollTipShown = true; hint('Scrolling this note. To move it, tap outside it first, then drag.', 5000); }
+    return;
+  }
   if (g.type === 'pan') { view.x = g.vx + dx; view.y = g.vy + dy; return later(); }
   if (g.type === 'link') {
     const A = notes.get(g.from.n); if (!A) return;
@@ -832,14 +861,16 @@ function up(e) {
     strokes.set(s.id, s); paintStroke(s); op({ t: 'stroke', s }); return;
   }
   if (g.type === 'link') { if (e.type === 'pointercancel') cancelTemp(g); else finishLink(g, e); lastTap = null; return; }
-  if (g.moved) { if (g.type === 'drag' || g.type === 'resize') finish(g); lastTap = null; return; }
+  if (g.moved) { if (g.type === 'drag' || g.type === 'resize') { finish(g); if (g.type === 'resize') paint(g.n); } lastTap = null; return; }
   if (e.type === 'pointercancel') return;
   if (g.type === 'cbtn') { lastTap = null; openThread(g.n.id); }
   else if (g.type === 'ebtn') { lastTap = null; select(g.n.id); startEdit(g.n.id); }
   else if (g.type === 'vbtn') { lastTap = null; vote(g.n.id); }
+  else if (g.type === 'xbtn') { lastTap = null; select(g.n.id); remove(); }
+  else if (g.type === 'more') { lastTap = null; scrollNote(g.n, 'page'); }
   else if (g.type === 'vplay') { lastTap = null; playVideo(g.n.id); }
   else if (g.type === 'vstop') { lastTap = null; stopVideo(g.n.id); }
-  else if (g.n && (g.type === 'drag' || g.type === 'pan')) {
+  else if (g.n && (g.type === 'drag' || g.type === 'pan' || g.type === 'scroll')) {
     const now = performance.now();
     if (lastTap && lastTap.id === g.n.id && now - lastTap.t < 380) { lastTap = null; vote(g.n.id); }
     else lastTap = { id: g.n.id, t: now };
@@ -854,6 +885,8 @@ stage.addEventListener('dblclick', (e) => e.preventDefault());
 stage.addEventListener('wheel', (e) => {
   if (e.target.closest('textarea')) return;
   e.preventDefault();
+  const longSel = !e.ctrlKey && !e.metaKey && e.target.closest('.note.sel.long');
+  if (longSel) return scrollNote(notes.get(longSel.dataset.id), e.deltaY);
   const wheelMouse = !e.ctrlKey && e.deltaX === 0 && Math.abs(e.deltaY) >= 50 && Number.isInteger(e.deltaY);
   if (e.ctrlKey || e.metaKey || wheelMouse) zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)));
   else { view.x -= e.deltaX; view.y -= e.deltaY; later(); }
@@ -868,9 +901,12 @@ world.addEventListener('keydown', (e) => {
   if (go && e.target.closest('.cbtn')) openThread(n.id);
   else if (go && e.target.closest('.ebtn')) { select(n.id); startEdit(n.id); }
   else if (go && e.target.closest('.vote')) vote(n.id);
+  else if (go && e.target.closest('.xbtn')) { select(n.id); remove(); }
+  else if (go && e.target.closest('.more')) scrollNote(n, 'page');
   else if (go && e.target.closest('.vplay')) playVideo(n.id);
   else if (e.target !== el) return;
   else if (go) { select(n.id); if (!n.k && canEdit(n)) startEdit(n.id); else if (n.k === 'yt') playVideo(n.id); else openThread(n.id); }
+  else if (e.key === 'PageDown' || e.key === 'PageUp') scrollNote(n, (e.key === 'PageDown' ? 1 : -1) * 120);
   else if (e.key === 'u' || e.key === 'U') vote(n.id);
   else if (e.key === 'c' || e.key === 'C') openThread(n.id);
   else if (arrow && canMove(n)) { n.x += arrow[0] * step; n.y += arrow[1] * step; paint(n); ensureVisible(n); op({ t: 'upd', id: n.id, p: { x: n.x, y: n.y } }); }
