@@ -1033,7 +1033,9 @@ async function ask(t) {
   const r = await fetch(API + '/api/board/' + slug, { headers: t ? { Authorization: 'Bearer ' + t } : {} });
   if (r.status === 404) return 'missing';
   if (!r.ok) throw new Error('lookup');
-  info = await r.json(); return info.authorized ? 'ok' : info.private ? 'private' : 'locked';
+  info = await r.json();
+  if (info.kind === 'kanban') { location.replace('kanban/?b=' + slug); return new Promise(() => {}); } // this board is a kanban board: it has its own page
+  return info.authorized ? 'ok' : info.private ? 'private' : 'locked';
 }
 // Is this board there, and may we open it? Tries the instructor sign-in first, then this folder's saved access.
 async function lookup() {

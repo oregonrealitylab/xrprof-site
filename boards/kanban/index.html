@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kanban | xrprof</title>
+<meta name="description" content="A kanban board for tracking projects.">
+<meta name="theme-color" content="#000000">
+<meta name="robots" content="noindex">
+<link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../../assets/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../../assets/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{--display:"Pixelify Sans","Courier New",monospace;--ink:#f2f5ee;--void:#000;--water:#0c0f0d;--line:rgba(242,245,238,.28);--warn:#ff8fa3;--go:#7ee8c7;--kb:0px}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--water);color:var(--ink);font-family:var(--display);overflow:hidden;overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
+body{display:flex;flex-direction:column;background-image:radial-gradient(rgba(242,245,238,.2) 1.2px,transparent 1.3px);background-size:28px 28px}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer}
+button:disabled{opacity:.4;cursor:default}
+.hide{display:none!important}
+:focus-visible{outline:3px solid #ffe066;outline-offset:2px}
+.fx{position:fixed;inset:0;pointer-events:none;z-index:40;background:radial-gradient(ellipse at center,transparent 62%,rgba(0,0,0,.4) 100%),repeating-linear-gradient(to bottom,transparent 0 2px,rgba(0,0,0,.14) 2px 3px)}
+.box{background:rgba(2,3,3,.92);border:2px solid var(--ink);box-shadow:4px 4px 0 rgba(0,0,0,.6)}
+.chip{font-size:13px;font-weight:700;padding:5px 8px 6px;white-space:nowrap}
+.btn{background:none;border:2px solid var(--ink);padding:6px 11px 7px;font-size:14px;font-weight:700;white-space:nowrap}
+.btn:hover:not(:disabled),.btn.solid{background:var(--ink);color:#10130f}
+.btn.warn{border-color:var(--warn);color:var(--warn)}
+.btn.warn:hover{background:var(--warn);color:#10130f}
+.in{min-width:0;padding:8px 10px;font-size:16px;background:#000;border:2px solid var(--ink);border-radius:0;outline-offset:2px}
+textarea.in{resize:vertical;min-height:110px;line-height:1.3;width:100%;display:block}
+
+#top{flex:none;display:flex;align-items:center;gap:10px;padding:10px 12px;flex-wrap:wrap;position:relative;z-index:5}
+#brand{font-size:18px;font-weight:700;padding:5px 10px 7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+#brand span{font-weight:500;opacity:.75;font-size:15px}
+#q{flex:1;min-width:120px;max-width:280px;padding:5px 9px 6px;font-size:15px}
+#count{font-size:13px;opacity:.7;margin-left:auto;white-space:nowrap}
+
+#lists{flex:1;min-height:0;display:flex;align-items:flex-start;gap:14px;padding:6px 14px 18px;overflow-x:auto;overflow-y:hidden;scroll-padding:14px}
+.list{flex:none;width:292px;max-height:100%;display:flex;flex-direction:column;background:rgba(2,3,3,.92);border:2px solid var(--ink);box-shadow:5px 5px 0 rgba(0,0,0,.55)}
+.list>header{flex:none;display:flex;align-items:center;gap:6px;padding:8px 8px 6px 10px;border-bottom:2px solid var(--line)}
+.lname{flex:1;min-width:0;background:none;border:2px solid transparent;padding:3px 4px;font-size:17px;font-weight:700;text-overflow:ellipsis}
+.lname:focus{background:#000;border-color:var(--ink);outline:0}
+.lcount{flex:none;font-size:13px;opacity:.8;white-space:nowrap}
+.list.over .lcount{color:#10130f;background:var(--warn);opacity:1;padding:1px 5px 2px;font-weight:700}
+.lmore{flex:none;width:32px;height:32px;padding:0 0 6px;border:2px solid var(--line);background:none;font-weight:700;font-size:14px;line-height:1}
+.lmenu{flex:none;display:flex;flex-wrap:wrap;gap:6px;padding:8px;border-bottom:2px solid var(--line);background:#000}
+.lmenu .btn{font-size:12px;padding:5px 7px 6px}
+.cards{flex:1;min-height:34px;overflow-y:auto;padding:8px;display:flex;flex-direction:column;gap:8px;overscroll-behavior:contain}
+.cards:empty::before{content:"No cards";font-size:13px;opacity:.4;padding:4px 2px}
+.kc{display:block;width:100%;text-align:left;background:var(--ink);color:#10130f;border:0;padding:8px 10px 9px;box-shadow:3px 3px 0 rgba(0,0,0,.6);outline:2px solid #10130f;
+  cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;flex:none}
+.kc:hover{background:#fff}
+.kc.moving{opacity:.3;outline:2px dashed var(--ink);background:transparent;color:transparent}
+.kc.moving *{visibility:hidden}
+.kc.ghost{position:fixed;left:0;top:0;z-index:30;pointer-events:none;rotate:2deg;box-shadow:8px 8px 0 rgba(0,0,0,.6);margin:0}
+.kt{display:block;font-size:16px;line-height:1.22;font-weight:500;overflow-wrap:anywhere}
+.labs{display:flex;gap:4px;margin-bottom:6px;flex-wrap:wrap}
+.labs i{width:34px;height:8px;outline:1px solid #10130f}
+.meta{display:flex;gap:6px;margin-top:7px;flex-wrap:wrap;font-size:12px;font-weight:700}
+.meta span{padding:1px 5px 2px;outline:1.5px solid #10130f;white-space:nowrap}
+.meta .late{background:var(--warn)}
+.meta .soon{background:#ffe066}
+.meta .full{background:var(--go)}
+.addc,.addl{flex:none;display:flex;padding:8px;border-top:2px solid var(--line)}
+.addc input,.addl input{flex:1;min-width:0;background:none;border:2px dashed var(--line);padding:7px 9px;font-size:15px}
+.addc input:focus,.addl input:focus{border:2px solid var(--ink);background:#000;outline:0}
+.addc input::placeholder,.addl input::placeholder{color:var(--ink);opacity:.65}
+.list.new{border-style:dashed;background:rgba(2,3,3,.6)}
+.list.new .addl{border-top:0}
+.pad{flex:none;width:1px;height:1px}
+body.dragging #lists{scroll-snap-type:none!important}
+body.dragging,body.dragging *{cursor:grabbing!important}
+
+.overlay{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.82);padding:20px;padding-bottom:calc(20px + var(--kb))}
+.sheet{width:min(560px,100%);max-height:100%;display:flex;flex-direction:column}
+.sheet>header{flex:none;display:flex;gap:10px;align-items:center;padding:10px;border-bottom:2px solid var(--line)}
+.sheet>header .in{flex:1;font-weight:700;font-size:18px}
+.x{background:none;border:2px solid var(--ink);width:36px;height:36px;font-weight:700;font-size:16px;padding:0;flex:none}
+.body{flex:1;min-height:0;overflow-y:auto;padding:12px 14px 14px}
+.body h2{font-size:13px;letter-spacing:1px;margin:16px 0 7px;opacity:.8}
+.body h2:first-child{margin-top:0}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#cLabels button{width:40px;height:30px;border:2px solid #10130f;outline:2px solid var(--line);padding:0;color:#10130f;font-weight:700}
+#cLabels button[aria-pressed=true]{outline:3px solid var(--ink)}
+#cLabels button[aria-pressed=true]::after{content:"X"}
+.ck{display:flex;gap:8px;align-items:center;margin-bottom:6px}
+.ck input[type=checkbox]{width:22px;height:22px;flex:none;accent-color:var(--go)}
+.ck input[type=text]{flex:1;min-width:0;background:none;border:2px solid transparent;padding:4px 6px;font-size:15px}
+.ck input[type=text]:focus{border-color:var(--ink);background:#000;outline:0}
+.ck.done input[type=text]{text-decoration:line-through;opacity:.6}
+.ck button{flex:none;width:30px;height:30px;padding:0;background:none;border:2px solid var(--line);font-weight:700}
+#ckBar{height:8px;border:2px solid var(--ink);margin-bottom:8px}
+#ckBar i{display:block;height:100%;background:var(--go)}
+#cMeta{font-size:12px;opacity:.6;margin-top:14px}
+.sheet>footer{flex:none;display:flex;gap:8px;justify-content:space-between;padding:10px;border-top:2px solid var(--line)}
+.mini{width:min(360px,100%);padding:22px;text-align:center}
+.mini h1{font-size:24px;margin:0 0 8px}
+.mini p{margin:0 0 16px;font-size:15px;line-height:1.35;opacity:.85}
+.mini .in{width:100%;margin-bottom:10px}
+.big{width:100%;padding:10px;font-size:19px;font-weight:700;background:var(--ink);color:#10130f;border:0}
+.err{color:var(--warn);font-size:14px;min-height:18px;margin-top:8px}
+#hint{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:50;padding:8px 12px;font-size:14px;max-width:calc(100vw - 24px);text-align:center}
+@media (max-width:640px){
+  #lists{scroll-snap-type:x proximity;gap:10px;padding:4px 10px 12px}
+  .list{width:84vw;scroll-snap-align:start}
+  .overlay{padding:8px;padding-bottom:calc(8px + var(--kb));align-items:flex-end}
+  #q{max-width:none}#count{display:none}
+}
+@media (pointer:coarse){.btn{min-height:44px}.lmore{width:44px;height:44px}.x{width:44px;height:44px}.addc input,.addl input{padding:11px 9px}.kc{padding:11px 10px 12px}.ck button{width:40px;height:40px}}
+@media (prefers-reduced-motion:no-preference){.kc.pop{animation:pop .25s steps(3)}@keyframes pop{from{scale:1.06}to{scale:1}}}
+</style>
+</head>
+<body>
+<header id="top">
+  <div id="brand" class="box">xrprof <span id="room"></span></div>
+  <input id="q" class="in" type="search" placeholder="Search cards" aria-label="Search cards" autocomplete="off">
+  <span id="ro" class="box chip hide">VIEW ONLY</span>
+  <span id="status" class="box chip hide" role="status"></span>
+  <span id="count"></span>
+</header>
+<main id="lists" aria-label="Lists of cards"></main>
+<div class="fx"></div>
+<div id="hint" class="box hide" role="status" aria-live="polite"></div>
+
+<div id="card" class="overlay hide">
+  <div class="box sheet" role="dialog" aria-modal="true" aria-label="Card">
+    <header><input id="cTitle" class="in" maxlength="140" aria-label="Card title"><button id="cClose" class="x" type="button" aria-label="Close card">X</button></header>
+    <div class="body">
+      <h2 id="hMove">LIST</h2>
+      <div class="row"><select id="cList" class="in" aria-labelledby="hMove" style="flex:1"></select><button id="cUp" class="btn" type="button" aria-label="Move this card up in its list">&#9650; UP</button><button id="cDown" class="btn" type="button" aria-label="Move this card down in its list">&#9660; DOWN</button></div>
+      <h2>LABELS</h2>
+      <div id="cLabels" class="row" role="group" aria-label="Colour labels"></div>
+      <h2><label for="cDue">DUE DATE</label></h2>
+      <div class="row"><input id="cDue" class="in" type="date"><button id="cNoDue" class="btn" type="button">CLEAR DATE</button></div>
+      <h2><label for="cDesc">NOTES</label></h2>
+      <textarea id="cDesc" class="in" maxlength="2000" placeholder="Details, links, next steps"></textarea>
+      <h2 id="hCheck">CHECKLIST</h2>
+      <div id="ckBar" class="hide"><i></i></div>
+      <div id="cCheck"></div>
+      <form id="ckForm" class="row" autocomplete="off"><input id="ckIn" class="in" maxlength="120" placeholder="Add a step" aria-label="Add a checklist step" style="flex:1"><button class="btn" type="submit">ADD</button></form>
+      <div id="cMeta"></div>
+    </div>
+    <footer><button id="cDel" class="btn warn" type="button">DELETE CARD</button><button id="cDone" class="btn solid" type="button">DONE</button></footer>
+  </div>
+</div>
+
+<div id="join" class="overlay hide">
+  <form id="joinForm" class="box mini" autocomplete="off">
+    <h1 id="joinTitle"></h1><p>This board is view-only. Enter the class password to see it.</p>
+    <input id="pw" class="in" type="password" aria-label="Class password" placeholder="Class password" required>
+    <button id="go" class="big" type="submit">VIEW</button>
+    <div id="joinErr" class="err" role="alert"></div>
+  </form>
+</div>
+<div id="msg" class="overlay">
+  <div class="box mini"><h1 id="msgTitle">LOADING</h1><p id="msgText">Opening the board...</p><button id="msgBtn" class="big" type="button" style="display:none">RELOAD</button></div>
+</div>
+
+<script>
+(() => {
+'use strict';
+const $ = (id) => document.getElementById(id);
+const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
+const slug = (new URLSearchParams(location.search).get('b') || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 48);
+const local = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+const API = local ? 'http://' + location.hostname + ':8787' : 'https://boards.xrprof.org';
+const WS_URL = API.replace(/^http/, 'ws') + '/room/' + slug;
+const LABELS = ['#ffe066', '#ffb454', '#ff8fa3', '#d4a5ff', '#8fd3ff', '#7ee8c7', '#b9f27c', '#9aa39b'];
+const LABEL_NAMES = ['yellow', 'orange', 'pink', 'purple', 'blue', 'teal', 'green', 'grey'];
+const rid = (n) => { const a = crypto.getRandomValues(new Uint8Array(n)), c = 'abcdefghijkmnpqrstuvwxyz23456789'; let s = ''; a.forEach((b) => { s += c[b % c.length]; }); return s; };
+const listsEl = $('lists');
+
+const items = new Map(); // lists (k: 'kl') and cards (k: 'kc')
+let info = null, token = '', ws = null, online = false, dead = false, retry = 0, pingTimer = 0, admin = false, archived = false;
+let openId = null, menuFor = null, filter = '', drag = null, justDragged = false, queue = [];
+const saved = store.get('xrb:me'), uid = saved && /^[A-Za-z0-9_-]{6,40}$/.test(saved.uid || '') ? saved.uid : rid(16);
+const canEdit = () => admin && !archived;
+const byPos = (a, b) => a.pos - b.pos;
+const lists = () => [...items.values()].filter((n) => n.k === 'kl').sort(byPos);
+const cardsIn = (id) => [...items.values()].filter((n) => n.k === 'kc' && n.list === id).sort(byPos);
+
+let hintTimer = 0;
+function hint(text, ms) { const h = $('hint'); h.textContent = text; h.classList.remove('hide'); clearTimeout(hintTimer); hintTimer = setTimeout(() => h.classList.add('hide'), ms || 3500); }
+function status(text) { const s = $('status'); s.textContent = text || ''; s.classList.toggle('hide', !text); }
+function op(m) { if (online) ws.send(JSON.stringify(m)); else { queue.push(m); if (queue.length > 200) queue.shift(); status('Offline. Changes are kept and sent when you reconnect.'); } }
+
+/* ---------- dates ---------- */
+function dueInfo(due, done) {
+  if (!due) return null;
+  const d = new Date(due + 'T12:00:00'), t = new Date(); if (isNaN(d)) return null; t.setHours(12, 0, 0, 0);
+  const days = Math.round((d - t) / 86400000), text = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + (d.getFullYear() !== t.getFullYear() ? ', ' + d.getFullYear() : '');
+  return { text: (days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : text), cls: done ? '' : days < 0 ? 'late' : days <= 2 ? 'soon' : '', say: done ? '' : days < 0 ? ', overdue' : days <= 2 ? ', due soon' : '' };
+}
+const isDoneList = (l) => !!l && /\b(done|complete|completed|finished|shipped)\b/i.test(l.name);
+
+/* ---------- drawing the board ---------- */
+function matches(c) {
+  if (!filter) return true;
+  return (c.title + '\n' + (c.desc || '') + '\n' + (c.check || []).map((i) => i.text).join('\n')).toLowerCase().includes(filter);
+}
+function cardEl(c, l) {
+  const b = mk('button', 'kc'); b.type = 'button'; b.dataset.id = c.id;
+  if ((c.labels || []).length) { const row = mk('span', 'labs'); c.labels.forEach((i) => { const s = mk('i'); s.style.background = LABELS[i]; row.append(s); }); b.append(row); }
+  b.append(mk('span', 'kt', c.title));
+  const meta = mk('span', 'meta'), due = dueInfo(c.due, isDoneList(l)), ck = c.check || [], done = ck.filter((i) => i.done).length;
+  if (due) meta.append(mk('span', due.cls, due.text));
+  if (ck.length) meta.append(mk('span', done === ck.length ? 'full' : '', done + '/' + ck.length + ' steps'));
+  if (c.desc) meta.append(mk('span', '', 'notes'));
+  if (meta.childNodes.length) b.append(meta);
+  b.setAttribute('aria-label', c.title + (due ? ', due ' + due.text + due.say : '') + (ck.length ? ', ' + done + ' of ' + ck.length + ' steps done' : '') + '. In ' + l.name + '. Press to open.');
+  return b;
+}
+function render() {
+  if (drag && drag.on) return; // never rebuild under a card that is being dragged
+  // keep what is being typed, and where everything is scrolled
+  const act = document.activeElement, focusKey = act && act.dataset ? act.dataset.key : '', sel = focusKey ? [act.selectionStart, act.selectionEnd] : null, drafts = {}, tops = {};
+  listsEl.querySelectorAll('input[data-key]').forEach((i) => { if (i.dataset.key.startsWith('add') || i === act) drafts[i.dataset.key] = i.value; });
+  listsEl.querySelectorAll('.list[data-id]').forEach((l) => { tops[l.dataset.id] = l.querySelector('.cards').scrollTop; });
+  const left = listsEl.scrollLeft, ed = canEdit(), all = lists();
+  listsEl.textContent = '';
+  let shown = 0, total = 0;
+  all.forEach((l, li) => {
+    const cards = cardsIn(l.id), sec = mk('section', 'list'), head = mk('header'), name = mk('input', 'lname'), box = mk('div', 'cards');
+    sec.dataset.id = l.id; sec.setAttribute('aria-label', l.name + ', ' + cards.length + ' cards');
+    name.value = l.name; name.maxLength = 40; name.readOnly = !ed; name.dataset.key = 'ln:' + l.id; name.setAttribute('aria-label', 'List name');
+    name.addEventListener('change', () => { const v = name.value.replace(/\s+/g, ' ').trim().slice(0, 40); if (!v || !ed) { name.value = l.name; return; } if (v !== l.name) { l.name = v; op({ t: 'k', a: 'lupd', id: l.id, p: { name: v } }); render(); } });
+    name.addEventListener('keydown', (e) => { if (e.key === 'Enter') name.blur(); else if (e.key === 'Escape') { name.value = l.name; name.blur(); } });
+    const over = l.limit > 0 && cards.length > l.limit; sec.classList.toggle('over', over);
+    const cnt = mk('span', 'lcount', l.limit > 0 ? cards.length + ' / ' + l.limit : String(cards.length));
+    cnt.title = over ? 'Over the limit of ' + l.limit + ' for this list' : ''; if (over) cnt.setAttribute('aria-label', cards.length + ' cards, over the limit of ' + l.limit);
+    head.append(name, cnt);
+    if (ed) { const more = mk('button', 'lmore', '...'); more.type = 'button'; more.setAttribute('aria-label', 'Options for ' + l.name); more.setAttribute('aria-expanded', menuFor === l.id); more.dataset.key = 'more:' + l.id;
+      more.addEventListener('click', () => { menuFor = menuFor === l.id ? null : l.id; render(); }); head.append(more); }
+    sec.append(head);
+    if (ed && menuFor === l.id) {
+      const menu = mk('div', 'lmenu'), b = (text, cls, fn, off) => { const x = mk('button', 'btn' + (cls ? ' ' + cls : ''), text); x.type = 'button'; x.disabled = !!off; x.addEventListener('click', fn); menu.append(x); };
+      b('\u25C0 MOVE', '', () => moveList(l.id, -1), li === 0); b('MOVE \u25B6', '', () => moveList(l.id, 1), li === all.length - 1);
+      b(l.limit > 0 ? 'LIMIT: ' + l.limit : 'SET LIMIT', '', () => {
+        const v = prompt('Most cards this list should hold at once (0 for no limit). The count turns pink when you go over.', String(l.limit || 3)); if (v === null) return;
+        const n = Math.max(0, Math.min(99, parseInt(v, 10) || 0)); l.limit = n; op({ t: 'k', a: 'lupd', id: l.id, p: { limit: n } }); render();
+      });
+      b('DELETE LIST', 'warn', () => {
+        if (!confirm('Delete the list "' + l.name + '"' + (cards.length ? ' and its ' + cards.length + ' card' + (cards.length === 1 ? '' : 's') : '') + '? This cannot be undone.')) return;
+        cards.forEach((c) => items.delete(c.id)); items.delete(l.id); menuFor = null; op({ t: 'k', a: 'ldel', id: l.id }); render();
+      });
+      sec.append(menu);
+    }
+    cards.forEach((c) => { total++; if (!matches(c)) return; shown++; box.append(cardEl(c, l)); });
+    sec.append(box);
+    if (ed) { const f = mk('form', 'addc'), i = mk('input'); f.autocomplete = 'off'; i.maxLength = 140; i.placeholder = '+ Add a card'; i.setAttribute('aria-label', 'Add a card to ' + l.name); i.dataset.key = 'add:' + l.id; i.enterKeyHint = 'done';
+      f.append(i); f.addEventListener('submit', (e) => { e.preventDefault(); const v = i.value; i.value = ''; addCard(l.id, v); }); sec.append(f); }
+    listsEl.append(sec);
+  });
+  if (ed && all.length < 30) { const sec = mk('section', 'list new'), f = mk('form', 'addl'), i = mk('input'); f.autocomplete = 'off'; i.maxLength = 40; i.placeholder = '+ Add a list'; i.setAttribute('aria-label', 'Add a list'); i.dataset.key = 'addl';
+    f.append(i); f.addEventListener('submit', (e) => { e.preventDefault(); const v = i.value.replace(/\s+/g, ' ').trim(); if (!v) return; const id = rid(12), last = all[all.length - 1]; items.set(id, { id, k: 'kl', name: v, pos: last ? last.pos + 1 : 0, limit: 0 }); i.value = ''; op({ t: 'k', a: 'ladd', id, name: v }); render(); listsEl.scrollLeft = listsEl.scrollWidth; });
+    sec.append(f); listsEl.append(sec); }
+  if (!all.length && !ed) listsEl.append(mk('p', '', 'Nothing here yet.'));
+  listsEl.append(mk('div', 'pad'));
+  $('count').textContent = filter ? shown + ' of ' + total + ' cards match' : total + ' card' + (total === 1 ? '' : 's');
+  listsEl.scrollLeft = left;
+  listsEl.querySelectorAll('.list[data-id]').forEach((l) => { if (tops[l.dataset.id]) l.querySelector('.cards').scrollTop = tops[l.dataset.id]; });
+  listsEl.querySelectorAll('[data-key]').forEach((i) => { const k = i.dataset.key; if (k in drafts && i.tagName === 'INPUT') i.value = drafts[k]; if (k === focusKey) { i.focus({ preventScroll: true }); if (sel && i.setSelectionRange) { try { i.setSelectionRange(sel[0], sel[1]); } catch {} } } });
+  $('ro').classList.toggle('hide', ed); $('ro').textContent = archived ? 'ARCHIVED \u00b7 READ-ONLY' : 'VIEW ONLY';
+  if (openId) fillCard();
+}
+function addCard(list, text) {
+  const title = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 140); if (!title || !canEdit()) return;
+  const mine = cardsIn(list), id = rid(12);
+  items.set(id, { id, k: 'kc', list, pos: mine.length ? mine[mine.length - 1].pos + 1 : 0, title, desc: '', due: '', labels: [], check: [], by: { uid, name: 'me' }, t: Date.now() });
+  op({ t: 'k', a: 'cadd', id, list, title }); render();
+  const box = listsEl.querySelector('.list[data-id="' + list + '"] .cards'); if (box) box.scrollTop = box.scrollHeight;
+}
+function moveList(id, d) {
+  const all = lists(), i = all.findIndex((l) => l.id === id), j = i + d; if (i < 0 || j < 0 || j >= all.length) return;
+  [all[i], all[j]] = [all[j], all[i]]; all.forEach((l, k) => { l.pos = k; });
+  op({ t: 'k', a: 'lmove', order: all.map((l) => l.id) }); render();
+  const el = listsEl.querySelector('.list[data-id="' + id + '"]'); if (el) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+// Puts a card into a list at a place in its order, here and on the server.
+function placeCard(id, list, order) {
+  const c = items.get(id); if (!c) return;
+  c.list = list; order.forEach((x, i) => { const n = items.get(x); if (n) n.pos = i; });
+  op({ t: 'k', a: 'cmove', id, list, order });
+}
+$('q').addEventListener('input', () => { filter = $('q').value.trim().toLowerCase(); render(); });
+
+/* ---------- one card, opened ---------- */
+function openCard(id) { if (!items.has(id)) return; openId = id; $('card').classList.remove('hide'); fillCard(true); (canEdit() ? $('cTitle') : $('cClose')).focus(); }
+function closeCard() { const id = openId; openId = null; $('card').classList.add('hide'); const el = id && listsEl.querySelector('.kc[data-id="' + id + '"]'); if (el) el.focus({ preventScroll: true }); }
+function upd(p) { const c = items.get(openId); if (!c || !canEdit()) return; Object.assign(c, p); op({ t: 'k', a: 'cupd', id: c.id, p }); render(); }
+function fillCard(force) {
+  const c = items.get(openId); if (!c) return closeCard();
+  const ed = canEdit(), act = document.activeElement, set = (el, v) => { if (force || el !== act) el.value = v; el.disabled = !ed; };
+  set($('cTitle'), c.title); set($('cDue'), c.due || ''); set($('cDesc'), c.desc || '');
+  const sel = $('cList'); sel.textContent = ''; lists().forEach((l) => { const o = mk('option', '', l.name); o.value = l.id; sel.append(o); }); sel.value = c.list; sel.disabled = !ed;
+  const mine = cardsIn(c.list), at = mine.findIndex((x) => x.id === c.id);
+  $('cUp').disabled = !ed || at <= 0; $('cDown').disabled = !ed || at >= mine.length - 1; $('cNoDue').disabled = !ed || !c.due;
+  const labs = $('cLabels'); labs.textContent = '';
+  LABELS.forEach((col, i) => { const b = mk('button'); b.type = 'button'; b.style.background = col; b.disabled = !ed; b.setAttribute('aria-label', LABEL_NAMES[i] + ' label'); b.setAttribute('aria-pressed', (c.labels || []).includes(i));
+    b.addEventListener('click', () => { const has = (c.labels || []).includes(i); upd({ labels: has ? c.labels.filter((x) => x !== i) : [...(c.labels || []), i].sort() }); }); labs.append(b); });
+  const ck = c.check || [], done = ck.filter((i) => i.done).length, box = $('cCheck'), focusId = act && act.dataset ? act.dataset.ck : '';
+  $('hCheck').textContent = 'CHECKLIST' + (ck.length ? ' \u00b7 ' + done + ' OF ' + ck.length : '');
+  $('ckBar').classList.toggle('hide', !ck.length); $('ckBar').firstChild.style.width = (ck.length ? done / ck.length * 100 : 0) + '%';
+  box.textContent = '';
+  ck.forEach((it) => {
+    const row = mk('div', 'ck' + (it.done ? ' done' : '')), cb = mk('input'), tx = mk('input'), x = mk('button', '', 'X');
+    cb.type = 'checkbox'; cb.checked = it.done; cb.disabled = !ed; cb.setAttribute('aria-label', 'Done: ' + it.text);
+    tx.type = 'text'; tx.value = it.text; tx.maxLength = 120; tx.readOnly = !ed; tx.dataset.ck = it.id; tx.setAttribute('aria-label', 'Step');
+    x.type = 'button'; x.setAttribute('aria-label', 'Remove step: ' + it.text); x.disabled = !ed;
+    cb.addEventListener('change', () => upd({ check: ck.map((k) => (k.id === it.id ? { ...k, done: cb.checked } : k)) }));
+    tx.addEventListener('change', () => { const v = tx.value.replace(/\s+/g, ' ').trim(); if (!v) { tx.value = it.text; return; } upd({ check: ck.map((k) => (k.id === it.id ? { ...k, text: v } : k)) }); });
+    tx.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); tx.blur(); } });
+    x.addEventListener('click', () => upd({ check: ck.filter((k) => k.id !== it.id) }));
+    row.append(cb, tx, x); box.append(row);
+    if (focusId === it.id && act !== tx) tx.focus();
+  });
+  $('ckForm').classList.toggle('hide', !ed || ck.length >= 30); $('cDel').classList.toggle('hide', !ed);
+  $('cMeta').textContent = c.t ? 'Added ' + new Date(c.t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+}
+$('cClose').addEventListener('click', closeCard); $('cDone').addEventListener('click', closeCard);
+$('card').addEventListener('pointerdown', (e) => { if (e.target === $('card')) closeCard(); });
+$('cTitle').addEventListener('change', () => { const v = $('cTitle').value.replace(/\s+/g, ' ').trim(), c = items.get(openId); if (!c) return; if (!v) { $('cTitle').value = c.title; return; } if (v !== c.title) upd({ title: v }); });
+$('cTitle').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('cTitle').blur(); } });
+$('cDesc').addEventListener('change', () => { const c = items.get(openId); if (c && $('cDesc').value !== (c.desc || '')) upd({ desc: $('cDesc').value.slice(0, 2000) }); });
+$('cDue').addEventListener('change', () => upd({ due: /^\d{4}-\d{2}-\d{2}$/.test($('cDue').value) ? $('cDue').value : '' }));
+$('cNoDue').addEventListener('click', () => { $('cDue').value = ''; upd({ due: '' }); });
+$('ckForm').addEventListener('submit', (e) => { e.preventDefault(); const v = $('ckIn').value.replace(/\s+/g, ' ').trim(), c = items.get(openId); if (!v || !c) return; $('ckIn').value = ''; upd({ check: [...(c.check || []), { id: rid(8), text: v, done: false }] }); $('ckIn').focus(); });
+$('cList').addEventListener('change', () => { const c = items.get(openId), to = $('cList').value; if (!c || !canEdit() || to === c.list) return; placeCard(c.id, to, [...cardsIn(to).map((x) => x.id), c.id]); render(); hint('Moved to ' + items.get(to).name); });
+function nudge(d) { const c = items.get(openId); if (!c || !canEdit()) return; const order = cardsIn(c.list).map((x) => x.id), i = order.indexOf(c.id), j = i + d; if (j < 0 || j >= order.length) return; [order[i], order[j]] = [order[j], order[i]]; placeCard(c.id, c.list, order); render(); }
+$('cUp').addEventListener('click', () => nudge(-1)); $('cDown').addEventListener('click', () => nudge(1));
+$('cDel').addEventListener('click', () => { const c = items.get(openId); if (!c || !canEdit() || !confirm('Delete the card "' + c.title + '"? This cannot be undone.')) return; items.delete(c.id); op({ t: 'k', a: 'cdel', id: c.id }); openId = null; $('card').classList.add('hide'); render(); });
+window.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (drag && drag.on) return endDrag(false);
+  if (openId && !e.target.closest('#cTitle, .ck')) closeCard(); else if (menuFor) { menuFor = null; render(); }
+});
+listsEl.addEventListener('click', (e) => { const el = e.target.closest('.kc'); if (!el || justDragged) return; openCard(el.dataset.id); });
+
+/* ---------- dragging cards ---------- */
+// Mouse: press and move. Touch: press and hold for a moment, then move (a quick swipe scrolls instead).
+function begin(d, x, y) {
+  const r = d.el.getBoundingClientRect(); d.on = true; d.dx = x - r.left; d.dy = y - r.top;
+  d.ghost = d.el.cloneNode(true); d.ghost.classList.add('ghost'); d.ghost.style.width = r.width + 'px'; d.ghost.removeAttribute('data-id'); document.body.append(d.ghost);
+  d.el.classList.add('moving'); document.body.classList.add('dragging');
+  if (d.touch && navigator.vibrate) { try { navigator.vibrate(12); } catch {} }
+  d.scroll = setInterval(() => autoScroll(d), 16); moveDrag(d, x, y);
+}
+function moveDrag(d, x, y) {
+  d.x = x; d.y = y; d.ghost.style.transform = 'translate(' + (x - d.dx) + 'px,' + (y - d.dy) + 'px)';
+  const under = document.elementFromPoint(x, y);
+  // over a list, or anywhere in the column above or below it
+  const L = (under && under.closest('.list[data-id]')) || [...listsEl.querySelectorAll('.list[data-id]')].find((l) => { const r = l.getBoundingClientRect(); return x >= r.left && x <= r.right; }); if (!L) return;
+  const box = L.querySelector('.cards'), next = [...box.querySelectorAll('.kc:not(.moving)')].find((c) => { const r = c.getBoundingClientRect(); return y < r.top + r.height / 2; });
+  if (next) { if (d.el.nextSibling !== next || d.el.parentNode !== box) box.insertBefore(d.el, next); } else if (box.lastChild !== d.el) box.append(d.el);
+}
+function autoScroll(d) {
+  const edge = 56, step = 14;
+  if (d.x < edge) listsEl.scrollLeft -= step; else if (d.x > innerWidth - edge) listsEl.scrollLeft += step;
+  const box = d.el.parentNode, r = box && box.getBoundingClientRect();
+  if (r && d.x > r.left && d.x < r.right) { if (d.y < r.top + 40) box.scrollTop -= 10; else if (d.y > r.bottom - 40) box.scrollTop += 10; }
+  if (d.x < edge || d.x > innerWidth - edge) moveDrag(d, d.x, d.y);
+}
+function endDrag(drop) {
+  const d = drag; drag = null; if (!d) return; clearTimeout(d.timer);
+  if (!d.on) return;
+  clearInterval(d.scroll); d.ghost.remove(); document.body.classList.remove('dragging'); d.el.classList.remove('moving');
+  justDragged = true; setTimeout(() => { justDragged = false; }, 0);
+  const L = d.el.closest('.list[data-id]'), c = items.get(d.id);
+  if (drop && L && c) {
+    const order = [...L.querySelectorAll('.kc')].map((e) => e.dataset.id), was = c.list, before = cardsIn(was).map((x) => x.id).join();
+    if (was !== L.dataset.id || before !== order.join()) { placeCard(d.id, L.dataset.id, order); if (was !== L.dataset.id) hint('Moved to ' + items.get(L.dataset.id).name, 2000); }
+  }
+  render();
+  const el = listsEl.querySelector('.kc[data-id="' + d.id + '"]'); if (el && drop) el.classList.add('pop');
+}
+listsEl.addEventListener('pointerdown', (e) => {
+  const el = e.target.closest('.kc'); if (!el || !canEdit() || e.button || drag) return;
+  if (filter) return; // the order on screen is not the real order while searching
+  const d = { id: el.dataset.id, el, sx: e.clientX, sy: e.clientY, pid: e.pointerId, on: false, touch: e.pointerType !== 'mouse' };
+  drag = d;
+  if (d.touch) d.timer = setTimeout(() => { if (drag === d && !d.on) begin(d, d.sx, d.sy); }, 380);
+});
+window.addEventListener('pointermove', (e) => {
+  const d = drag; if (!d || e.pointerId !== d.pid) return;
+  if (!d.on) {
+    const far = Math.hypot(e.clientX - d.sx, e.clientY - d.sy);
+    if (d.touch) { if (far > 10) { clearTimeout(d.timer); drag = null; } return; }
+    if (far < 6) return; begin(d, e.clientX, e.clientY);
+  }
+  moveDrag(d, e.clientX, e.clientY);
+});
+window.addEventListener('pointerup', (e) => { if (drag && e.pointerId === drag.pid) endDrag(true); });
+window.addEventListener('pointercancel', (e) => { if (drag && e.pointerId === drag.pid) endDrag(false); });
+document.addEventListener('touchmove', (e) => { if (drag && drag.on) e.preventDefault(); }, { passive: false }); // hold the page still while a card is carried
+listsEl.addEventListener('contextmenu', (e) => { if (e.target.closest('.kc')) e.preventDefault(); });
+listsEl.addEventListener('dragstart', (e) => e.preventDefault());
+if (window.visualViewport) { const kb = () => document.documentElement.style.setProperty('--kb', Math.max(0, innerHeight - visualViewport.height - visualViewport.offsetTop) + 'px'); visualViewport.addEventListener('resize', kb); visualViewport.addEventListener('scroll', kb); }
+
+/* ---------- access and connection ---------- */
+const fresh = (k) => { const a = store.get(k); return a && a.e > Date.now() && typeof a.t === 'string' ? a.t : ''; };
+let msgGo = '';
+function screen(title, text, reload, go) {
+  $('msgTitle').textContent = title; $('msgText').textContent = text; $('msgBtn').style.display = reload || go ? '' : 'none';
+  msgGo = go || ''; $('msgBtn').textContent = go ? 'SIGN IN' : 'RELOAD'; $('msg').classList.remove('hide'); $('join').classList.add('hide');
+}
+$('msgBtn').addEventListener('click', () => { if (msgGo) location.href = msgGo; else location.reload(); });
+async function ask(t) {
+  const r = await fetch(API + '/api/board/' + slug, { headers: t ? { Authorization: 'Bearer ' + t } : {} });
+  if (r.status === 404) return 'missing';
+  if (!r.ok) throw new Error('lookup');
+  info = await r.json();
+  if (info.kind && info.kind !== 'kanban') { location.replace('../?b=' + slug); return new Promise(() => {}); } // a sticky-note board: it has its own page
+  return info.authorized ? 'ok' : info.private ? 'private' : 'locked';
+}
+async function lookup() {
+  try {
+    const a = fresh('xrb:admin');
+    let s = await ask(a); if (s === 'missing') return s;
+    if (s === 'ok') { token = a; return s; }
+    if (s === 'private') { token = ''; return s; }
+    const f = fresh('xrb:tok:' + info.folder.id);
+    if (f) { s = await ask(f); if (s === 'ok') { token = f; return s; } }
+    token = ''; return s;
+  } catch { return 'offline'; }
+}
+function removed() { dead = true; online = false; status(''); screen('BOARD REMOVED', 'This board no longer exists.'); }
+function needSignIn() { dead = true; online = false; status(''); screen('PRIVATE BOARD', 'Only the instructor can open this board. Sign in and you will come straight back here.', false, '../admin/?next=' + slug); }
+function showJoin(note) { $('msg').classList.add('hide'); $('join').classList.remove('hide'); $('joinTitle').textContent = info.name; $('joinErr').textContent = note || ''; setTimeout(() => $('pw').focus(), 50); }
+function named() { $('room').textContent = '/ ' + info.name; document.title = info.name + ' | xrprof kanban'; }
+function connect() {
+  if (dead) return;
+  let sock;
+  try { sock = new WebSocket(WS_URL, ['xrb', token || 'none']); } catch { return again(); }
+  ws = sock;
+  sock.onopen = () => sock.send(JSON.stringify({ t: 'hello', uid, name: 'kanban', fresh: true }));
+  sock.onmessage = (e) => { if (e.data === 'pong') return; let m; try { m = JSON.parse(e.data); } catch { return; } handle(m); };
+  sock.onclose = (e) => { if (ws !== sock) return; online = false; clearInterval(pingTimer); if (e.code === 4004) removed(); else again(); };
+  sock.onerror = () => {};
+}
+function again() {
+  if (dead) return;
+  status(retry ? 'Reconnecting...' : 'Connecting...');
+  setTimeout(async () => {
+    const s = await lookup();
+    if (s === 'missing') return removed(); if (s === 'private') return needSignIn(); if (s === 'locked') return showJoin('The class password changed. Enter the new one.');
+    if (s === 'offline') return again();
+    connect();
+  }, Math.min(5000, 400 * Math.pow(1.7, retry++)));
+}
+function handle(m) {
+  switch (m.t) {
+    case 'init':
+      online = true; retry = 0; status(''); admin = !!m.you.admin; archived = !!(m.st && m.st.archived);
+      items.clear(); (m.notes || []).forEach((n) => { if (n.k === 'kl' || n.k === 'kc') items.set(n.id, n); });
+      { const q = queue; queue = []; q.forEach((x) => ws.send(JSON.stringify(x))); } // changes made while offline
+      $('msg').classList.add('hide'); $('join').classList.add('hide'); named(); render();
+      clearInterval(pingTimer); pingTimer = setInterval(() => { if (online) ws.send('ping'); }, 25000);
+      break;
+    case 'kput': (m.items || []).forEach((n) => items.set(n.id, n)); render(); break;
+    case 'kdel': (m.ids || []).forEach((id) => items.delete(id)); if (openId && !items.has(openId)) { openId = null; $('card').classList.add('hide'); } render(); break;
+    case 'st': archived = !!m.st.archived; render(); break;
+    case 'reset': items.clear(); openId = null; $('card').classList.add('hide'); render(); break;
+    case 'gone': removed(); break;
+  }
+}
+$('joinForm').addEventListener('submit', async (e) => {
+  e.preventDefault(); $('go').disabled = true; $('joinErr').textContent = '';
+  try {
+    const r = await fetch(API + '/api/join', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ slug, password: $('pw').value }) });
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 404) return removed();
+    if (!r.ok) { $('joinErr').textContent = j.error || 'Could not open it. Try again.'; $('pw').select(); return; }
+    token = j.token; store.set('xrb:tok:' + info.folder.id, { t: j.token, e: j.exp }); $('pw').value = ''; $('join').classList.add('hide'); connect();
+  } catch { $('joinErr').textContent = "Can't reach the board. Check your connection."; } finally { $('go').disabled = false; }
+});
+(async () => {
+  if (!slug) return screen('NO BOARD', 'This link is missing its board. Open one from the instructor page.');
+  const s = await lookup();
+  if (s === 'missing') return screen('NO SUCH BOARD', 'Check the link. The board may have been removed.');
+  if (s === 'offline') return screen("CAN'T CONNECT", 'Check your connection, then reload.', true);
+  if (s === 'private') return needSignIn();
+  named(); if (s === 'locked') return showJoin(); connect();
+})();
+window.__kanban = { items: () => [...items.values()], lists, cardsIn };
+})();
+</script>
+</body>
+</html>

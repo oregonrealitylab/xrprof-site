@@ -190,7 +190,7 @@ $('dform').addEventListener('submit', async (e) => {
 });
 
 /* ---------- folders and boards ---------- */
-const linkFor = (slug) => location.origin + location.pathname.replace(/admin\/?(index\.html)?$/, '') + '?b=' + slug;
+const linkFor = (slug, kind) => location.origin + location.pathname.replace(/admin\/?(index\.html)?$/, '') + (kind === 'kanban' ? 'kanban/' : '') + '?b=' + slug;
 async function copy(text, input) {
   try { await navigator.clipboard.writeText(text); } catch { input.select(); try { document.execCommand('copy'); } catch {} }
   toast('Link copied');
@@ -213,9 +213,9 @@ function folderCard(f) {
   if (!f.boards.length) card.append(el('div', 'empty', 'No boards in this folder yet.'));
   f.boards.forEach((b) => {
     const row = el('div', 'board'), left = el('div'), a = el('div', 'acts'), link = el('div', 'link'), input = el('input');
-    const nm = el('div', 'nm', b.name); if (b.archived) { nm.append(' '); nm.append(el('span', 'tag', 'ARCHIVED \u00b7 READ-ONLY')); }
+    const nm = el('div', 'nm', b.name); if (b.kind === 'kanban') { nm.append(' '); nm.append(el('span', 'tag me', 'KANBAN')); } if (b.archived) { nm.append(' '); nm.append(el('span', 'tag', 'ARCHIVED \u00b7 READ-ONLY')); }
     left.append(nm, el('div', 'meta', b.notes + ' item' + (b.notes === 1 ? '' : 's') + (f.private ? ' \u00b7 the link opens only while you are signed in' : ' \u00b7 ' + b.people + ' here now')));
-    input.readOnly = true; input.value = linkFor(b.slug); input.setAttribute('aria-label', 'Link to ' + b.name);
+    input.readOnly = true; input.value = linkFor(b.slug, b.kind); input.setAttribute('aria-label', 'Link to ' + b.name);
     input.addEventListener('focus', () => input.select());
     link.append(input, btn('COPY LINK', 'solid', () => copy(input.value, input)));
     a.append(
@@ -237,6 +237,10 @@ function folderCard(f) {
   const foot = el('footer');
   foot.append(btn('+ NEW BOARD', 'solid', () => ask({ title: 'New board in ' + f.name, ok: 'CREATE', fields: [{ key: 'name', label: 'Board name', max: 60, required: true, placeholder: 'e.g. Week 3: Presence' }] },
     (v) => api('POST', '/api/admin/boards', { folder: f.id, name: v.name }))));
+  foot.append(btn('+ NEW KANBAN BOARD', '', () => ask({ title: 'New kanban board in ' + f.name, ok: 'CREATE',
+    note: 'Lists of cards you drag from Backlog to Done, for tracking projects. Only you can change it.' + (f.private ? '' : ' This folder is shared: students with the class password can watch it, view-only. For a board only you can see, use a private folder.'),
+    fields: [{ key: 'name', label: 'Board name', max: 60, required: true, placeholder: 'e.g. My projects' }] },
+    (v) => api('POST', '/api/admin/boards', { folder: f.id, name: v.name, kind: 'kanban' }))));
   if (templates.length) foot.append(btn('+ NEW FROM TEMPLATE', '', () => ask({ title: 'New board from a template in ' + f.name, ok: 'CREATE',
     note: templates[0].about + (f.private ? '' : ' This folder is shared: everyone with the class password will see the board. For a board only you can open, use a private folder.'),
     fields: [{ key: 'template', label: 'Template', options: templates }, { key: 'name', label: 'Board name', max: 60, placeholder: 'Leave empty to use the template name' }] },

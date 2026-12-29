@@ -114,6 +114,14 @@ function templateList() {
   return years.map((v) => ({ id: "vision-" + v, name: v + " vision board",
     about: "A north star, six life areas (each with a goal, weekly habits, an obstacle and an if-then plan), quarterly milestones, a not-this-year list, wins, and a weekly review checklist." }));
 }
+// A new kanban board starts with the usual lists and one card that explains itself.
+function kanbanStart() {
+  const by = { uid: "template", name: "TEMPLATE" }, names = ["Backlog", "This week", "In progress", "Waiting on", "Done"];
+  const notes = names.map((name, i) => ({ id: randId(12), k: "kl", name, pos: i, limit: name === "In progress" ? 3 : 0 }));
+  notes.push({ id: randId(12), k: "kc", list: notes[0].id, pos: 0, title: "Press me to open this card", desc: "Drag cards between lists, or open a card and use MOVE TO.\n\nEach card can carry a due date, colour labels, a checklist and notes.\n\nIn progress has a limit of 3 cards. Finishing work beats starting more; change the limit from the list's menu.",
+    due: "", labels: [5], check: [{ id: randId(8), text: "Open a card", done: true }, { id: randId(8), text: "Add my first project", done: false }], by, t: Date.now() });
+  return { kind: "kanban", notes };
+}
 function buildTemplate(id) {
   const m = /^vision-(20\d\d)$/.exec(String(id || ""));
   return m ? visionBoard(+m[1]) : null;
@@ -191,6 +199,7 @@ export class Directory extends DurableObject {
       CREATE TABLE IF NOT EXISTS boards(slug TEXT PRIMARY KEY, folder_id TEXT NOT NULL, name TEXT NOT NULL, created INTEGER NOT NULL);`);
     try { this.sql.exec("ALTER TABLE boards ADD COLUMN archived INTEGER NOT NULL DEFAULT 0"); } catch {}
     try { this.sql.exec("ALTER TABLE folders ADD COLUMN priv INTEGER NOT NULL DEFAULT 0"); } catch {}
+    try { this.sql.exec("ALTER TABLE boards ADD COLUMN kind TEXT NOT NULL DEFAULT 'canvas'"); } catch {}
     this.tries = new Map(); // failed password attempts, per address
   }
 
@@ -268,7 +277,7 @@ export class Directory extends DurableObject {
       const f = this.folder(b.folder_id);
       const role = await this.authorize(b.slug, bearer);
       if (f.priv && role !== "admin") return json({ slug: b.slug, private: true, authorized: false, role: null }); // not even its name
-      return json({ slug: b.slug, name: b.name, folder: { id: f.id, name: f.name }, locked: !!f.hash, private: !!f.priv, archived: !!b.archived, authorized: !!role, role });
+      return json({ slug: b.slug, name: b.name, folder: { id: f.id, name: f.name }, locked: !!f.hash, private: !!f.priv, archived: !!b.archived, authorized: !!role, role, kind: b.kind || "canvas" });
     }
     if (method === "POST" && path === "/api/join") {
       const b = this.board(String(body.slug || ""));
@@ -303,7 +312,7 @@ export class Directory extends DurableObject {
       const stats = await Promise.all(boards.map((b) => this.room(b.slug).stats().catch(() => ({ notes: 0, people: 0 }))));
       const folders = this.sql.exec("SELECT id, name, hash, priv, created FROM folders ORDER BY created").toArray().map((f) => ({
         id: f.id, name: f.name, locked: !!f.hash, private: !!f.priv,
-        boards: boards.map((b, i) => ({ slug: b.slug, name: b.name, folder: b.folder_id, archived: !!b.archived, ...stats[i] })).filter((b) => b.folder === f.id),
+        boards: boards.map((b, i) => ({ slug: b.slug, name: b.name, folder: b.folder_id, archived: !!b.archived, kind: b.kind || "canvas", ...stats[i] })).filter((b) => b.folder === f.id),
       }));
       return json({ folders, templates: templateList() });
     }
@@ -349,12 +358,13 @@ export class Directory extends DurableObject {
       const name = oneLine(body.name, 60);
       if (!name) return fail(400, "Give the board a name.");
       if (this.sql.exec("SELECT COUNT(*) AS n FROM boards").one().n >= MAX_BOARDS) return fail(400, "Board limit reached.");
-      const tpl = body.template ? buildTemplate(body.template) : null;
-      if (body.template && !tpl) return fail(400, "No such template.");
+      const kind = body.kind === "kanban" ? "kanban" : "canvas";
+      const tpl = kind === "kanban" ? kanbanStart() : body.template ? buildTemplate(body.template) : null;
+      if (kind === "canvas" && body.template && !tpl) return fail(400, "No such template.");
       const base = name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 28) || "board";
       let slug;
       do { slug = base + "-" + randId(5); } while (this.board(slug));
-      this.sql.exec("INSERT INTO boards(slug, folder_id, name, created) VALUES(?, ?, ?, ?)", slug, f.id, name, Date.now());
+      this.sql.exec("INSERT INTO boards(slug, folder_id, name, created, kind) VALUES(?, ?, ?, ?, ?)", slug, f.id, name, Date.now(), kind);
       if (tpl) await this.room(slug).seed(tpl);
       return json({ slug });
     }
@@ -386,7 +396,7 @@ export class Directory extends DurableObject {
 /* ------------------------------------------------------------------ */
 /* Board: one live room                                                */
 /* ------------------------------------------------------------------ */
-const blankState = () => ({ locked: false, archived: false, drawAll: false, videoAll: true, frameAll: false, stackAll: false, timer: null, outline: [], polls: [], streak: null });
+const blankState = () => ({ locked: false, archived: false, drawAll: false, videoAll: true, frameAll: false, stackAll: false, timer: null, outline: [], polls: [], streak: null, kind: "canvas" });
 const SIDES = 4;
 
 export class Board extends DurableObject {
@@ -423,7 +433,11 @@ export class Board extends DurableObject {
   }
 
   /* Called by the Directory for the instructor page */
-  stats() { return { notes: this.notes.size, people: this.people().size }; }
+  stats() {
+    let n = this.notes.size;
+    if (this.st.kind === "kanban") { n = 0; for (const v of this.notes.values()) if (v.k === "kc") n++; } // count cards, not lists
+    return { notes: n, people: this.people().size };
+  }
   clearNotes() {
     this.sql.exec("DELETE FROM notes; DELETE FROM strokes; DELETE FROM links;");
     this.notes.clear(); this.strokes.clear(); this.links.clear();
@@ -435,8 +449,81 @@ export class Board extends DurableObject {
     for (const n of data.notes || []) { this.notes.set(n.id, n); this.save(n); }
     for (const l of data.links || []) { this.links.set(l.id, l); this.sql.exec("INSERT OR REPLACE INTO links(id, data) VALUES(?, ?)", l.id, JSON.stringify(l)); }
     this.st.outline = data.outline || [];
+    if (data.kind === "kanban") this.st.kind = "kanban";
     this.saveState();
     return true;
+  }
+
+  /* ---- kanban boards: lists of cards. Only the instructor changes them; anyone let in can watch. ---- */
+  kanban(m, me, admin) {
+    if (m.t !== "k" || !admin || this.st.archived) return;
+    const by = { uid: me.uid, name: me.name }, byPos = (a, b) => a.pos - b.pos;
+    const all = [...this.notes.values()], lists = all.filter((n) => n.k === "kl").sort(byPos), cards = all.filter((n) => n.k === "kc");
+    const cardsIn = (id) => cards.filter((c) => c.list === id).sort(byPos);
+    const put = [], del = [], p = m.p && typeof m.p === "object" ? m.p : {};
+    const day = (v) => (typeof v === "string" && DAY_RE.test(v) ? v : "");
+    switch (m.a) {
+      case "ladd": {
+        if (!okId(m.id) || this.notes.has(m.id) || lists.length >= 30) return;
+        put.push({ id: m.id, k: "kl", name: oneLine(m.name, 40) || "List", pos: lists.length ? lists[lists.length - 1].pos + 1 : 0, limit: 0 });
+        break;
+      }
+      case "lupd": {
+        const l = this.notes.get(m.id);
+        if (!l || l.k !== "kl") return;
+        if ("name" in p) l.name = oneLine(p.name, 40) || l.name;
+        if ("limit" in p) l.limit = Math.round(clamp(p.limit, 0, 99, 0));
+        put.push(l); break;
+      }
+      case "lmove": {
+        const want = Array.isArray(m.order) ? m.order : [];
+        if (want.length !== lists.length || new Set(want).size !== want.length || !lists.every((l) => want.includes(l.id))) return;
+        want.forEach((id, i) => { const l = this.notes.get(id); l.pos = i; put.push(l); });
+        break;
+      }
+      case "ldel": {
+        const l = this.notes.get(m.id);
+        if (!l || l.k !== "kl") return;
+        del.push(l.id, ...cardsIn(l.id).map((c) => c.id));
+        break;
+      }
+      case "cadd": {
+        const l = this.notes.get(m.list), title = oneLine(m.title, 140), mine = l ? cardsIn(l.id) : [];
+        if (!l || l.k !== "kl" || !okId(m.id) || this.notes.has(m.id) || !title || cards.length >= 500) return;
+        put.push({ id: m.id, k: "kc", list: l.id, pos: mine.length ? mine[mine.length - 1].pos + 1 : 0, title, desc: "", due: "", labels: [], check: [], by, t: Date.now() });
+        break;
+      }
+      case "cupd": {
+        const c = this.notes.get(m.id);
+        if (!c || c.k !== "kc") return;
+        if ("title" in p) c.title = oneLine(p.title, 140) || c.title;
+        if ("desc" in p) c.desc = clean(p.desc, 2000);
+        if ("due" in p) c.due = day(p.due);
+        if ("labels" in p && Array.isArray(p.labels)) c.labels = [...new Set(p.labels.map((v) => Math.round(clamp(v, 0, 7, 0))))].sort();
+        if ("check" in p && Array.isArray(p.check)) c.check = p.check.slice(0, 30).filter((i) => i && okId(i.id) && oneLine(i.text, 120)).map((i) => ({ id: i.id, text: oneLine(i.text, 120), done: !!i.done }));
+        put.push(c); break;
+      }
+      case "cmove": {
+        const c = this.notes.get(m.id), l = this.notes.get(m.list);
+        if (!c || c.k !== "kc" || !l || l.k !== "kl") return;
+        const rest = cardsIn(l.id).filter((x) => x.id !== c.id), want = Array.isArray(m.order) ? m.order : [];
+        c.list = l.id;
+        if (want.length === rest.length + 1 && new Set(want).size === want.length && want.includes(c.id) && rest.every((x) => want.includes(x.id)))
+          want.forEach((id, i) => { const x = this.notes.get(id); x.pos = i; put.push(x); });
+        else { c.pos = rest.length ? rest[rest.length - 1].pos + 1 : 0; put.push(c); } // the sender's view was out of date: put it at the end
+        break;
+      }
+      case "cdel": {
+        const c = this.notes.get(m.id);
+        if (!c || c.k !== "kc") return;
+        del.push(c.id); break;
+      }
+      default: return;
+    }
+    for (const n of put) { this.notes.set(n.id, n); this.save(n); }
+    for (const id of del) this.removeNote(id);
+    if (put.length) this.broadcast({ t: "kput", items: put });
+    if (del.length) this.broadcast({ t: "kdel", ids: del });
   }
   setArchived(on) {
     this.st.archived = !!on;
@@ -560,6 +647,7 @@ export class Board extends DurableObject {
       return;
     }
     if (!me) return;
+    if (st.kind === "kanban") return this.kanban(m, me, admin); // a kanban board takes no sticky-note messages
     const by = { uid: me.uid, name: me.name };
     const readOnly = st.archived || (st.locked && !admin); // the board's content is frozen for this person
     const boss = admin && !st.archived;
