@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dive Survey | Deep Contact | xrprof</title>
+<meta name="description" content="Deep Contact: Dive Survey. Choose your scuba gear and a Pacific Northwest dive site, ride out on the boat, and log the marine life you find before your air runs low.">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="../dc-icon-48.png" sizes="48x48" type="image/png">
+<link rel="apple-touch-icon" href="../dc-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="xrprof">
+<meta property="og:url" content="https://xrprof.org/deepcontact/dive/">
+<meta property="og:title" content="Dive Survey | Deep Contact">
+<meta property="og:description" content="A first-person dive in Pacific Northwest water. Pick your gear, pick a site, log what you find.">
+<meta property="og:image" content="https://xrprof.org/deepcontact/og-deepcontact.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&family=Pixelify+Sans:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/site.css?v=5227b1c4">
+<style>
+/* Dive Survey: a sub-page of Deep Contact. Same tube, same Thallas art deco dress; the dive itself
+   takes over the whole screen. */
+@font-face{font-family:"Thallas Deco";src:url(../thallas-deco.ttf) format("truetype");font-display:swap}
+:root{--deco:"Thallas Deco","Pixelify Sans","Courier New",monospace}
+html.diving{overflow:hidden}
+html.diving .page{display:none}
+[hidden]{display:none!important}
+.dc-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px 24px}
+.who{display:flex;align-items:center;gap:14px;font-family:var(--display);font-size:14px;letter-spacing:.12em;text-transform:uppercase}
+.tmark{height:44px;width:auto;image-rendering:pixelated}
+.kick{font-family:var(--display);font-size:14px;letter-spacing:.16em;text-transform:uppercase}
+.panel{display:flex;flex-direction:column;gap:22px}
+.panel h1{font-family:var(--deco);font-weight:400;font-size:clamp(58px,13vw,128px);line-height:.9;letter-spacing:.03em;outline:none}
+.panel h2{font-family:var(--deco);font-weight:400;font-size:clamp(40px,8vw,66px);letter-spacing:.05em;outline:none}
+.panel h2::after{display:none}
+.rule{display:flex;align-items:center;gap:12px}
+.rule::before,.rule::after{content:"";flex:1;height:8px;border-top:2px solid var(--ink);border-bottom:2px solid var(--ink)}
+.dia{flex:none;width:14px;height:14px;transform:rotate(45deg);border:2px solid var(--ink);box-shadow:0 0 0 3px var(--water),0 0 0 5px var(--ink);margin:6px}
+.steps{list-style:none;padding:0;display:grid;gap:10px;counter-reset:s}
+.steps li{counter-increment:s;display:grid;grid-template-columns:auto 1fr;gap:12px;align-items:baseline}
+.steps li::before{content:counter(s);font-family:var(--display);font-weight:700;background:var(--ink);color:var(--water);min-width:1.7em;text-align:center}
+.fine{font-size:14px;color:var(--dim);max-width:65ch}
+button.btn{cursor:pointer}
+.btn:focus-visible,.opt:focus-within{outline:2px dashed var(--ink);outline-offset:4px}
+fieldset{border:0;padding:0;margin:0;display:flex;flex-direction:column;gap:10px;min-width:0}
+legend{font-family:var(--display);font-weight:700;font-size:20px;letter-spacing:.08em;text-transform:uppercase;padding:0;margin-bottom:10px}
+.opts{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+.opt{position:relative;display:flex;flex-direction:column;gap:6px;border:2px solid var(--ink);padding:12px 14px 14px;cursor:pointer}
+.opt input{position:absolute;opacity:0;pointer-events:none}
+.oname{font-family:var(--display);font-weight:700;font-size:19px;letter-spacing:.04em;text-transform:uppercase;display:flex;align-items:center;gap:10px}
+.oname::before{content:"";flex:none;width:12px;height:12px;transform:rotate(45deg);border:2px solid var(--ink)}
+.opt:has(input:checked){background:var(--ink);color:var(--water)}
+.opt:has(input:checked) .oname::before{background:var(--water);border-color:var(--water)}
+.osay{font-size:15px;line-height:1.45}
+.ometa{font-family:var(--display);font-size:13px;letter-spacing:.06em;text-transform:uppercase;opacity:.85}
+.plan{border-left:6px solid var(--ink);padding:6px 0 6px 14px;font-family:var(--display);font-size:16px;letter-spacing:.03em}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;font-size:15px}
+.keys dt{font-family:var(--display);font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+dl.stats{display:grid;grid-template-columns:auto 1fr;gap:6px 18px;font-family:var(--display);font-size:17px}
+dl.stats dt{text-transform:uppercase;letter-spacing:.08em;color:var(--dim)}
+.frame{border:2px solid var(--ink);outline:2px solid var(--ink);outline-offset:5px;margin:7px}
+.frame canvas{display:block;width:100%;height:auto;image-rendering:pixelated}
+.sp-list{list-style:none;padding:0;display:grid;gap:14px}
+.sp{display:grid;grid-template-columns:96px 1fr;gap:14px;align-items:start;border-top:2px solid var(--ink);padding-top:12px}
+.sp img,.unk{width:96px;height:72px;image-rendering:pixelated;border:2px solid var(--ink)}
+.unk{display:grid;place-items:center;font-family:var(--deco);font-size:44px;color:var(--dim);border-style:dashed}
+.sp h3{font-size:19px;text-transform:uppercase;letter-spacing:.04em}
+.sp:not(.got) h3{color:var(--dim)}
+.sp.new h3{background:var(--ink);color:var(--water);display:inline-block;padding:0 6px}
+.lat{font-style:italic;color:var(--dim);font-size:14px}
+.fact{font-size:15px;line-height:1.5;margin-top:4px}
+.meta{font-size:13px;color:var(--dim);margin-top:4px}
+.plain{list-style:none;padding:0;font-size:15px;display:grid;gap:4px}
+
+/* ---------- the dive ---------- */
+#sim{position:fixed;inset:0;z-index:5;background:var(--water);touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#view{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated;display:block;cursor:crosshair;outline:none}
+#hud,#ride,#touch{position:absolute;inset:calc(var(--edge) + 12px);pointer-events:none;font-family:var(--display);text-transform:uppercase;letter-spacing:.06em;font-size:14px;line-height:1.2}
+.hud{position:absolute;background:rgba(12,15,13,.86);border:2px solid var(--ink);padding:5px 9px 6px}
+.hud.bad{background:var(--ink);color:var(--water);animation:blinkh .7s steps(1) infinite}
+@keyframes blinkh{50%{background:var(--water);color:var(--ink)}}
+@media (prefers-reduced-motion:reduce){.hud.bad{animation:none}}
+.tl{left:0;top:0}.tr{right:0;top:0;text-align:right}.bl{left:0;bottom:0}.br{right:0;bottom:0;text-align:right}
+#h-depth{font-size:30px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums;display:block}
+#h-time{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
+.gauge{display:flex;align-items:center;gap:8px;justify-content:flex-end;white-space:nowrap}
+.gauge+.gauge{margin-top:5px}
+.bar{display:block;width:92px;height:10px;border:2px solid currentColor}
+.bar i{display:block;height:100%;background:currentColor}
+#h-airbox,#h-warmbox{position:static;border:0;padding:0;background:none}
+#h-airbox.bad,#h-warmbox.bad{padding:1px 4px}
+.msg{left:50%;bottom:18%;transform:translateX(-50%);text-align:center;max-width:min(560px,88%);text-transform:none;letter-spacing:.02em;font-size:16px;line-height:1.3}
+.msg:empty{display:none}
+.msg.loud{background:var(--ink);color:var(--water)}
+#ret{position:absolute;left:50%;top:50%;width:34px;height:34px;margin:-17px 0 0 -17px;transform:rotate(45deg);border:2px solid var(--ink);box-shadow:0 0 0 2px var(--water);opacity:.9}
+#ret::after{content:"";position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px;background:var(--ink)}
+#h-scan{left:50%;top:calc(50% + 78px);transform:translateX(-50%);text-align:center;white-space:nowrap}
+#h-scan .bar{width:150px;margin:5px auto 0}
+#h-card{left:50%;top:0;transform:translateX(-50%);width:min(440px,92%);text-transform:none;letter-spacing:0;padding:10px 14px 12px}
+#c-new{font-size:12px;letter-spacing:.14em;text-transform:uppercase;background:var(--ink);color:var(--water);display:inline-block;padding:0 6px}
+#c-name{font-size:22px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;margin-top:4px}
+#c-lat{font-family:var(--body);font-style:italic;font-size:13px;color:var(--dim)}
+#c-fact{font-family:var(--body);font-size:14px;line-height:1.45;margin-top:6px}
+#h-stop,#h-rate{left:50%;top:22%;transform:translateX(-50%);white-space:nowrap}
+#h-rate{top:30%}
+.hbtn{pointer-events:auto;font:inherit;letter-spacing:inherit;text-transform:inherit;color:var(--ink);background:rgba(12,15,13,.86);border:2px solid var(--ink);padding:5px 10px 6px;cursor:pointer;min-height:34px}
+.hbtn[aria-pressed="true"],.hbtn:hover{background:var(--ink);color:var(--water)}
+.hbtn:focus-visible{outline:2px dashed var(--ink);outline-offset:3px}
+.brow{position:absolute;right:0;top:92px;display:flex;gap:8px}
+#surface{position:absolute;left:50%;top:36%;transform:translateX(-50%);pointer-events:auto;white-space:nowrap}
+#ride .hud{left:50%;transform:translateX(-50%);text-align:center;text-transform:none;letter-spacing:.02em;font-size:16px;max-width:min(560px,92%)}
+#ride-say{top:0}#ride-say:empty{display:none}
+#stride{position:absolute;left:50%;bottom:16%;transform:translateX(-50%);pointer-events:auto;white-space:nowrap}
+#skip-ride{position:absolute;right:0;bottom:0;pointer-events:auto}
+#touch .pad{position:absolute;right:0;bottom:44px;display:flex;flex-direction:column;gap:10px;pointer-events:auto}
+#touch .hbtn{width:64px;height:58px;font-size:20px;padding:0;touch-action:none}
+#knob{position:absolute;width:0;height:0;pointer-events:none}
+#knob i{position:absolute;left:-24px;top:-24px;width:48px;height:48px;border:2px solid var(--ink);background:rgba(242,245,238,.25);transform-origin:center}
+#knob::before{content:"";position:absolute;left:-46px;top:-46px;width:92px;height:92px;border:2px dashed var(--ink);opacity:.6}
+#pause{position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.78);z-index:2;padding:20px}
+#pause .box{border:2px solid var(--ink);outline:2px solid var(--ink);outline-offset:5px;background:var(--water);padding:22px 24px;max-width:460px;display:flex;flex-direction:column;gap:14px;text-align:center}
+#pause h2{font-family:var(--deco);font-weight:400;font-size:46px}
+#pause h2::after{display:none}
+@media (max-width:640px){
+  #hud,#ride,#touch{font-size:12px;inset:calc(var(--edge) + 8px)}
+  #h-depth{font-size:24px}#h-time{font-size:16px}.bar{width:64px}.brow{top:84px}
+  .msg{font-size:14px;bottom:auto;top:132px;width:88%}#touch .pad{bottom:56px}.hbtn{min-height:44px}#c-fact{font-size:13px}
+  .sp{grid-template-columns:72px 1fr}.sp img,.unk{width:72px;height:54px}
+}
+</style>
+</head>
+<body class="dc">
+<div class="tube" aria-hidden="true"></div>
+
+<div class="page">
+  <header class="dc-top">
+    <div class="who"><img class="tmark" src="../thallas-mark.png" width="139" height="184" alt=""><span>Thallas Corporation &middot; Surface Survey Program</span></div>
+    <a class="btn ghost" href="../">&larr; Deep Contact</a>
+  </header>
+
+  <main>
+    <section class="panel" id="p-brief">
+      <p class="kick">Diver qualification</p>
+      <h1>Dive Survey</h1>
+      <p class="lead">Before Thallas clears you for Aquarius Research Base, we want to see you in the water. Choose your gear, ride out to a dive site in the Pacific Northwest, and log every species you can identify before your air runs low.</p>
+      <div class="rule" aria-hidden="true"><span class="dia"></span></div>
+      <ol class="steps">
+        <li>Pick an exposure suit, a tank and a light. Each one changes how long you can stay and what you can see.</li>
+        <li>Pick a site: a kelp forest in Oregon, a rock wall in Washington, or a glass sponge reef in British Columbia.</li>
+        <li>Ride out, step off the stern, and swim. Hold an animal steady in the diamond to identify it.</li>
+        <li>Watch your air, depth and warmth. Come up slowly, pause at 5 metres, and climb back aboard.</li>
+      </ol>
+      <p id="b-count" class="plan"></p>
+      <div class="row"><button type="button" class="btn" id="to-gear">Suit up</button><button type="button" class="btn ghost" id="open-book">Open logbook</button></div>
+      <dl class="keys" aria-label="Controls">
+        <dt>Keyboard</dt><dd>W A S D swim, mouse or arrow keys look, Space up, C down, F light, Esc pause.</dd>
+        <dt>Touch</dt><dd>Left thumb swims, right thumb looks, buttons for up, down and light.</dd>
+      </dl>
+      <p class="fine">This is a game, not dive training. Time runs six times faster than a real dive, and the air, cold and no-stop figures are simplified. The sites are loosely based on real places; the sea floor is invented. Your logbook is kept in this browser only.</p>
+    </section>
+
+    <section class="panel" id="p-gear" hidden>
+      <p class="kick">Step 1 of 2</p>
+      <h2>Gear locker</h2>
+      <p>You breathe compressed air, not oxygen: the tank gauge reads pressure in bar, and the deeper you go the faster it falls.</p>
+      <fieldset><legend>Exposure suit</legend><div class="opts" id="g-suit"></div></fieldset>
+      <fieldset><legend>Tank</legend><div class="opts" id="g-tank"></div></fieldset>
+      <fieldset><legend>Light</legend><div class="opts" id="g-light"></div></fieldset>
+      <div class="row"><button type="button" class="btn" id="to-site">Choose a site</button></div>
+    </section>
+
+    <section class="panel" id="p-site" hidden>
+      <p class="kick">Step 2 of 2</p>
+      <h2>Site board</h2>
+      <fieldset><legend>Where to</legend><div class="opts" id="g-site"></div></fieldset>
+      <p class="plan" id="plan" aria-live="polite"></p>
+      <div class="row"><button type="button" class="btn" id="go">Board the boat</button><button type="button" class="btn ghost" id="back-gear">Back to gear</button></div>
+    </section>
+
+    <section class="panel" id="p-debrief" hidden>
+      <p class="kick">Debrief</p>
+      <h2 id="d-title">Back on deck</h2>
+      <p id="d-note" class="lead"></p>
+      <dl class="stats" id="d-stats"></dl>
+      <div class="frame"><canvas id="d-prof" width="240" height="80" role="img" aria-label="Dive profile"></canvas></div>
+      <h3>Identified on this dive</h3>
+      <ul class="plain" id="d-found"></ul>
+      <div class="row"><button type="button" class="btn" id="again">Dive again</button><button type="button" class="btn ghost" id="d-book">Open logbook</button></div>
+    </section>
+
+    <section class="panel" id="p-book" hidden>
+      <p class="kick">Survey record</p>
+      <h2>Logbook</h2>
+      <p class="plan" id="bk-count"></p>
+      <ul class="sp-list" id="bk-list"></ul>
+      <h3 id="bk-dives-h">Recent dives</h3>
+      <ul class="plain" id="bk-dives"></ul>
+      <div class="row"><button type="button" class="btn" id="bk-back">Back</button><button type="button" class="btn ghost" id="bk-clear">Erase logbook</button></div>
+    </section>
+  </main>
+
+  <footer class="fine">
+    <p>Part of <a href="../">Deep Contact</a>, on <a href="../../">xrprof</a>. The Thallas Corporation is fiction. The animals are real: every species here lives in Pacific Northwest water.</p>
+  </footer>
+</div>
+
+<div id="sim" hidden>
+  <canvas id="view" width="240" height="180" tabindex="0" role="img" aria-label="First-person view of the dive"></canvas>
+  <div id="hud" hidden>
+    <div class="hud tl"><span id="h-depth">0.0 m</span><span id="h-max">MAX 0.0</span></div>
+    <div class="hud tr">
+      <div class="gauge"><span id="h-time">00:00</span></div>
+      <div class="gauge hud" id="h-airbox"><span id="h-air">207 BAR</span><span class="bar"><i id="h-airbar"></i></span></div>
+      <div class="gauge hud" id="h-warmbox"><span>Warmth</span><span class="bar"><i id="h-warmbar"></i></span></div>
+      <div class="gauge"><span id="h-ns">NO-STOP 99+</span></div>
+    </div>
+    <div class="brow" style="top:auto;bottom:0"><button type="button" class="hbtn" id="h-light" aria-pressed="false">Light</button><button type="button" class="hbtn" id="h-pause" aria-label="Pause">Pause</button></div>
+    <div class="hud bl"><span id="h-comp"></span><br><span id="h-count"></span></div>
+    <div id="ret" aria-hidden="true"></div>
+    <div class="hud" id="h-scan" hidden><span id="h-scanname"></span><span class="bar"><i id="h-scanbar"></i></span></div>
+    <div class="hud" id="h-stop" hidden></div>
+    <div class="hud bad" id="h-rate" hidden>Slow your ascent</div>
+    <div class="hud" id="h-card" role="status" aria-live="polite" hidden><span id="c-new"></span><div id="c-name"></div><div id="c-lat"></div><div id="c-fact"></div></div>
+    <div class="hud msg" id="h-msg" role="status" aria-live="polite"></div>
+    <button type="button" class="btn" id="surface" hidden>Climb aboard</button>
+  </div>
+  <div id="ride" hidden>
+    <div class="hud" id="ride-say" role="status" aria-live="polite"></div>
+    <button type="button" class="btn" id="stride" hidden>Giant stride</button>
+    <button type="button" class="hbtn" id="skip-ride">Skip the ride</button>
+  </div>
+  <div id="touch" hidden>
+    <div class="pad"><button type="button" class="hbtn" id="t-up" aria-label="Swim up">&#9650;</button><button type="button" class="hbtn" id="t-down" aria-label="Swim down">&#9660;</button></div>
+  </div>
+  <div id="knob" hidden><i></i></div>
+  <div id="pause" hidden><div class="box" role="dialog" aria-modal="true" aria-labelledby="pz"><h2 id="pz">Paused</h2><p>Your air is not running.</p><button type="button" class="btn" id="resume">Keep diving</button><button type="button" class="btn ghost" id="abort">End the dive</button></div></div>
+</div>
+
+<script src="../../assets/site.js?v=5227b1c4"></script>
+<script src="dive.js?v=2"></script>
+</body>
+</html>
