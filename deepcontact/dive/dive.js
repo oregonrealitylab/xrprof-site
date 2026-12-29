@@ -54,8 +54,8 @@ function star(n,R,k,h){var m=new Mesh(),c=m.pt(0,h||R*.22,0),i;
 function urchin(r){var m=new Mesh(),rr=rng(5),i;ell(m,0,r*.8,0,r,r*.8,r,.42,7,4);
   for(i=0;i<18;i++){var a=rr()*2*PI,e=rr()*1.3,dx=Math.cos(a)*Math.sin(e+.3),dz=Math.sin(a)*Math.sin(e+.3),dy=Math.cos(e+.3);
     fan(m,[[dx*r*.8-dz*r*.12,r*.8+dy*r*.7,dz*r*.8+dx*r*.12],[dx*r*2.3,r*.8+dy*r*2.1,dz*r*2.3],[dx*r*.8+dz*r*.12,r*.8+dy*r*.7,dz*r*.8-dx*r*.12]],.85);}return m;}
-function anemone(r,h,k,nt,tl){var m=new Mesh(),i;tube(m,0,0,0,0,h,0,r*.85,r,8,k*.7);fan(m,[0,1,2,3,4,5,6,7].map(function(i){var a=i/8*2*PI;return[Math.cos(a)*r,h,Math.sin(a)*r];}),k*.5);
-  for(i=0;i<nt;i++){var a=i/nt*2*PI,w=PI/nt*.7,ro=r*(.6+.4*(i%2));
+function anemone(r,h,k,nt,tl){var m=new Mesh(),i;nt=nt*2;tl=tl*1.5;tube(m,0,0,0,0,h,0,r*.85,r,8,k*.7);fan(m,[0,1,2,3,4,5,6,7].map(function(i){var a=i/8*2*PI;return[Math.cos(a)*r,h,Math.sin(a)*r];}),k*.5);
+  for(i=0;i<nt;i++){var a=i/nt*2*PI,w=PI/nt*.8,ro=r*(.45+.55*(i%2));
     fan(m,[[Math.cos(a-w)*ro,h,Math.sin(a-w)*ro],[Math.cos(a)*(ro+tl*.8),h+tl*(.5+.3*(i%3)/2),Math.sin(a)*(ro+tl*.8)],[Math.cos(a+w)*ro,h,Math.sin(a+w)*ro]],k);}return m;}
 function plumose(h){var m=new Mesh();tube(m,0,0,0,0,h,0,.1,.075,8,.86);ell(m,0,h+.06,0,.2,.13,.2,1,8,4);ell(m,.09,h+.13,.04,.13,.1,.13,1,6,3);ell(m,-.08,h+.12,-.06,.12,.09,.12,1,6,3);return m;}
 function seapen(h){var m=new Mesh(),i;tube(m,0,0,0,0,h,0,.035,.02,5,.8);
@@ -87,7 +87,10 @@ function kelp(h,seed){var m=new Mesh(),rr=rng(seed),i,n=Math.max(3,Math.round(h/
   tube(m,0,0,0,0,.25,0,.12,.04,5,.5);
   for(i=0;i<n;i++){var y0=.25+(h-.25)*i/n,y1=.25+(h-.25)*(i+1)/n,nx=x+(rr()-.5)*.12,nz=z+(rr()-.5)*.12;tube(m,x,y0,z,nx,y1,nz,.06+.02*i/n,.06+.02*(i+1)/n,4,.75);x=nx;z=nz;}
   ell(m,x,h+.1,z,.16,.24,.16,.9,6,4);
-  for(i=0;i<7;i++){var a=(rr()-.5)*1.2,l=2.2+rr()*2,c=Math.cos(a),s=Math.sin(a),w=.2,dz=(rr()-.5)*.5;
+  for(i=0;i<9;i++){var a0=rr()*2*PI,l0=2.4+rr()*2.2,c0=Math.cos(a0),s0=Math.sin(a0),w0=.16,q,px0=x,py0=h+.22,pz0=z;
+    for(q=1;q<=5;q++){var u=q/5,ox=x+c0*l0*.45*Math.sin(u*1.4),oz=z+s0*l0*.45*Math.sin(u*1.4),oy=h+.22+.25*Math.sin(u*3)-l0*.75*u*u,tw=(q%2?1:-1)*w0;
+      fan(m,[[px0-s0*w0,py0,pz0+c0*w0],[px0+s0*w0,py0,pz0-c0*w0],[ox+s0*w0,oy+tw,oz-c0*w0],[ox-s0*w0,oy-tw,oz+c0*w0]],.72+.06*(q%3));px0=ox;py0=oy;pz0=oz;}}
+  for(i=0;i<0;i++){var a=(rr()-.5)*1.2,l=2.2+rr()*2,c=Math.cos(a),s=Math.sin(a),w=.2,dz=(rr()-.5)*.5;
     fan(m,[[x,h+.2,z-w],[x,h+.2,z+w],[x+c*l*.5,h+.12-i*.03,z+s*l*.5+w+dz],[x+c*l*.5,h+.12-i*.03,z+s*l*.5-w+dz]],.8+.05*(i%3));
     fan(m,[[x+c*l*.5,h+.12-i*.03,z+s*l*.5-w+dz],[x+c*l*.5,h+.12-i*.03,z+s*l*.5+w+dz],[x+c*l,h-.3-rr()*.5,z+s*l+dz*2]],.7+.05*(i%3));}return m;}
 function basket(){var m=new Mesh(),i,j;ell(m,0,.07,0,.09,.05,.09,.8,7,3);
@@ -157,18 +160,21 @@ var SPECIES=[
   fact:'Folds its legs tight against its knobbly shell so that it looks like part of the rock. Juveniles are bright orange.'}
 ];
 var SP={};SPECIES.forEach(function(s,i){s.ix=i;SP[s.id]=s;});
+var HUE={bullkelp:[150,135,45],blackrock:[95,100,115],greenling:[175,125,75],lingcod:[135,140,100],cabezon:[165,100,75],ochre:[235,130,45],urchin:[150,80,205],greenanem:[70,215,135],chiton:[175,80,55],seal:[170,170,178],
+ gpo:[220,90,65],wolfeel:[135,145,160],plumose:[250,250,245],seapen:[255,140,40],copper:[215,135,75],sunflower:[245,130,70],lionsmane:[235,135,60],dungeness:[190,120,135],nudibranch:[255,185,90],ratfish:[190,180,155],cupcoral:[255,135,40],
+ cloudsponge:[250,245,215],softcoral:[250,95,120],sixgill:[135,140,135],basket:[245,210,170],yelloweye:[255,120,40],kingcrab:[245,105,40]};
 
 /* ================= Dive sites ================= */
 var SITES={
- kelp:{name:'Orford Reef',where:'Kelp forest, southern Oregon coast',temp:10,vis:9,kd:17,range:'6 to 18 m',level:'Easiest',seed:11,
+ kelp:{name:'Orford Reef',where:'Kelp forest, southern Oregon coast',temp:10,vis:9,kd:17,tint:[42,118,98],floor:[168,158,120],range:'6 to 18 m',level:'Easiest',seed:11,
   say:'A bright, shallow forest of bull kelp over rocky reef. Plenty of light and plenty of fish.',
   depth:function(x,z){return clamp(11+z*.06+5*(fbm(x*.035+3,z*.035)-.5)-4.2*smooth(.55,.85,vnoise(x*.12,z*.12+5))-2*smooth(.6,.9,vnoise(x*.3+8,z*.3)),5.5,19);},
   life:{bullkelp:[46,5,16],blackrock:[10,7,16],greenling:[4,6,16],lingcod:[2,10,19],cabezon:[2,8,17],ochre:[9,5,14],urchin:[16,6,18],greenanem:[9,5,13],chiton:[4,6,16],seal:[1,6,14]},rocks:34},
- wall:{name:'Sund Rock',where:'Rocky wall, Hood Canal, Washington',temp:9,vis:7,kd:11,range:'8 to 28 m',level:'Intermediate',seed:23,
+ wall:{name:'Sund Rock',where:'Rocky wall, Hood Canal, Washington',temp:9,vis:7,kd:11,tint:[34,98,70],floor:[140,138,118],range:'8 to 28 m',level:'Intermediate',seed:23,
   say:'A stepped rock wall dropping to a sand flat. Dim green water, and dens worth checking with a light.',
   depth:function(x,z){var s=smooth(-14,20,z+7*(fbm(x*.045,z*.045+9)-.5)),q=s*4,f=q-Math.floor(q);s=(Math.floor(q)+smooth(.45,1,f))/4;return clamp(8+19.5*s+1.2*(fbm(x*.1+2,z*.1)-.5),6,28.5);},
   life:{gpo:[1,12,24],wolfeel:[1,14,25],plumose:[14,9,26],seapen:[10,25.5,29],copper:[6,9,25],sunflower:[1,10,26],lionsmane:[2,8,20],dungeness:[4,24,29],nudibranch:[5,9,22],ratfish:[3,24,29],cupcoral:[7,9,24],lingcod:[1,12,26]},rocks:40},
- reef:{name:'Halkett Bay',where:'Glass sponge reef, Howe Sound, British Columbia',temp:8,vis:11,kd:12.5,range:'20 to 38 m',level:'Advanced',seed:37,
+ reef:{name:'Halkett Bay',where:'Glass sponge reef, Howe Sound, British Columbia',temp:8,vis:11,kd:12.5,tint:[26,84,96],floor:[128,132,128],range:'20 to 38 m',level:'Advanced',seed:37,
   say:'Deep, cold and dark. Mounds of living glass sponge that exist almost nowhere else. Bottom time is short: bring a light.',
   depth:function(x,z){return clamp(28+z*.13-3.2*smooth(.5,.8,fbm(x*.05+4,z*.05+1))+1.5*(fbm(x*.13,z*.13+6)-.5),19.5,38.5);},
   life:{cloudsponge:[16,22,37],softcoral:[10,21,36],cupcoral:[5,21,34],sixgill:[1,28,38],basket:[5,22,36],yelloweye:[4,24,37],kingcrab:[3,22,36],plumose:[7,21,36],ratfish:[2,28,38],lingcod:[1,22,34]},rocks:26}
@@ -237,21 +243,69 @@ function drawMesh(P,nv,T,K,id,two,dim){
 }
 function coneFor(r){if(R.coneR===r)return;R.coneR=r;var W=R.W,H=R.H,x,y;
   for(y=0;y<H;y++)for(x=0;x<W;x++){var d=Math.hypot(x-W/2+.5,y-H/2+.5)/(H*Math.max(.01,r));R.cone[y*W+x]=r?(d<.55?1:d<1.25?1-smooth(.55,1.25,d):0):0;}}
-/* Turn the light values into a black and white picture. */
+/* ---------- Picture styles ----------
+   The renderer keeps, for every pixel, how much daylight and torchlight it gets and which object it
+   belongs to. A style decides how many pixels there are and how those values become a colour. */
+var STYLES={
+  crt:{name:'Terminal',mode:'mono1',px:44000},
+  tone:{name:'Four-tone',mode:'mono4',px:120000},
+  gray:{name:'Smooth monochrome',mode:'gray',px:210000},
+  retro:{name:'Retro colour',mode:'pal',px:120000},
+  full:{name:'Full colour',mode:'full',px:260000},
+  sepia:{name:'Old film',mode:'pal',px:120000,film:1,keep:0},
+  sepiat:{name:'Hand-tinted film',mode:'pal',px:120000,film:1,keep:.3}
+};
+/* Old film: sepia stock with grain, flicker, dust, scratches and dark corners. The damage changes 12 times a second, like frames going past. */
+var film={n:-1,flick:1,scr:[],dust:[]};
+function filmTick(t,W,H){var n=still?0:Math.floor(t*12);if(n===film.n)return;film.n=n;var r=rng(n*7919+13),i;
+  film.flick=still?1:.93+r()*.11;film.scr=film.scr.filter(function(s){return --s[1]>0;});
+  if(r()<.09&&film.scr.length<2)film.scr.push([Math.floor(r()*W),2+Math.floor(r()*7),r()<.7?1:-1,r()*6]);
+  film.dust=[];var nd=r()<.5?0:1+Math.floor(r()*3);for(i=0;i<nd;i++)film.dust.push([r()*W,r()*H,1+r()*2.4,r()<.75?-1:1]);
+  if(still){film.scr=[[Math.floor(W*.71),9,1,2]];film.dust=[[W*.2,H*.3,2,-1],[W*.83,H*.62,1.5,-1]];}}
+
+var STYLE=STYLES.sepiat,PAL4=[0xff0d0f0c,0xff535852,0xff9fa6a0,0xffeef5f2];
+var COL=new Float32Array(600*3),CA=new Float32Array(600*3),WAT=[40,110,95];
+function setCol(id,c){COL[id*3]=c[0];COL[id*3+1]=c[1];COL[id*3+2]=c[2];}
+/* Colour drains out of things with depth (red first); a torch brings it back. */
+function tint(depthCam,n){var s0=env.under?clamp(depthCam/26,0,.7):0,m=Math.max(WAT[0],WAT[1],WAT[2]),i;
+  for(i=0;i<n;i++){var s=i>=10?s0*.6:s0,r=COL[i*3],g=COL[i*3+1],b=COL[i*3+2],l=.3*r+.59*g+.11*b;CA[i*3]=r*(1-s)+l*WAT[0]/m*s;CA[i*3+1]=g*(1-s)+l*WAT[1]/m*s;CA[i*3+2]=b*(1-s)+l*WAT[2]/m*s;}}
 function compose(px,t,depthCam,flash){
-  var W=R.W,H=R.H,F=R.F,cA=R.cA,cT=R.cT,fg=R.fg,idb=R.id,cone=R.cone,x,y,j;
-  var ambCam=env.under?Math.exp(-depthCam/env.kd):1,shallow=env.under?clamp(1-depthCam/14,0,1):0;
+  var W=R.W,H=R.H,F=R.F,cA=R.cA,cT=R.cT,fg=R.fg,idb=R.id,cone=R.cone,x,y,j,mode=STYLE.mode,mono=mode==='mono1'||mode==='mono4'||mode==='gray';
+  var ambCam=env.under?Math.exp(-depthCam/env.kd):1,shallow=env.under?clamp(1-depthCam/14,0,1):0,rs=240/W,thick=W>400;
+  if(!mono)tint(depthCam,Math.min(600,nextId+1));
+  var fm=STYLE.film?1:0,keep=STYLE.keep||0,fseed=0,cx2=W/2,cy2=H/2,vr=1/(cx2*cx2+cy2*cy2);if(fm){filmTick(t,W,H);fseed=Math.imul(film.n+1,1274126177);
+    if(!R.wear){R.wear=new Float32Array(R.n);for(y=0;y<H;y++)for(x=0;x<W;x++){var dx2=x-cx2,dy2=y-cy2,vd=(dx2*dx2+dy2*dy2)*vr;R.wear[y*W+x]=(1.06-.62*vd*vd-.18*vd)*(.88+.24*vnoise(x*rs*.018+3,y*rs*.03));}}}
+  var wear=R.wear;
+  var wr=WAT[0]*2,wg=WAT[1]*2,wb=WAT[2]*2;
   for(y=0;y<H;y++){
     var e=cam.pitch+Math.atan((H/2-y-.5)/F),se=Math.sin(e),bg;
     if(env.under)bg=ambCam*(se>0?.07+.75*se*se*se:.07*(1+se)*(1+se));else bg=se>0?1.15-1.1*Math.sqrt(se):.04;
-    for(x=0;x<W;x++){j=y*W+x;var f=fg[j],v=cA[j]+cT[j]*cone[j]+bg*(1-f);
-      if(env.under&&se>.05&&shallow>0&&f<.5)v+=shallow*ambCam*.5*se*Math.max(0,Math.sin(x*.21+Math.sin(y*.13+t*1.1)*2.2+t*1.7))*(1-f);
-      if(x<W-1&&y<H-1&&(idb[j]!==idb[j+1]||idb[j]!==idb[j+W])){
+    if(!mono&&env.under)bg=ambCam*(se>0?.16+.8*se*se:.16*(1+se));
+    for(x=0;x<W;x++){j=y*W+x;var f=fg[j],la=cA[j],lt=cT[j]*cone[j],bgv=bg*(1-f),edge=0;
+      if(env.under&&se>.05&&shallow>0&&f<.5)bgv+=shallow*ambCam*.5*se*(mode==='mono1'?Math.max(0,Math.sin(x*rs*.21+Math.sin(y*rs*.13+t*1.1)*2.2+t*1.7)):1.3*smooth(.5,.78,vnoise(x*rs*.045+t*.22,y*rs*.09-t*.08)))*(1-f);
+      if(x<W-1&&y<H-1&&(idb[j]!==idb[j+1]||idb[j]!==idb[j+W]||(thick&&x>0&&y>0&&(idb[j]!==idb[j-1]||idb[j]!==idb[j-W])))){
         var fo=Math.max(f,fg[j+1],fg[j+W]),li=env.under?Math.min(1,ambCam*1.6+(env.torch?cone[j]*1.3:0)):1,live=idb[j]>=10||idb[j+1]>=10||idb[j+W]>=10;
-        v=Math.max(v,live?(fo>.2&&li>.12?1.2:fo*li*2.2):fo*fo*li*1.05);}
-      if(flash)v+=flash*hash2(x+t*60,y-t*40);
-      px[j]=v>(B4[(y&3)*4+(x&3)]+.5)/16?INK:WATER;
+        edge=live?(fo>.2&&li>.12?1.2:fo*li*2.2):fo*fo*li*1.05;}
+      var th=(B4[(y&3)*4+(x&3)]+.5)/16,fl=flash?flash*hash2(x+t*60,y-t*40):0;
+      if(mono){var v=Math.max(la+lt+bgv,edge)+fl;
+        if(mode==='mono1')px[j]=v>th?INK:WATER;
+        else if(mode==='mono4'){v=Math.pow(clamp(v,0,1),.55)*3;var q=Math.floor(v);if(q<3&&v-q>th)q++;px[j]=PAL4[q];}
+        else{v=Math.pow(clamp(v,0,1),.52);px[j]=0xff000000|((12+226*v)<<16)|((15+230*v)<<8)|(13+229*v);}
+      }else{var ls=la+lt,gm=ls>1e-4?Math.pow(Math.min(1,ls),.52)/ls:0;la*=gm;lt*=gm;bgv=Math.pow(Math.min(1,bgv),.62);var o=idb[j]*3,g2=1.25,r=(la*CA[o]+lt*COL[o])*g2+bgv*wr,g=(la*CA[o+1]+lt*COL[o+1])*g2+bgv*wg,b=(la*CA[o+2]+lt*COL[o+2])*g2+bgv*wb;
+        if(!env.under){r=la*COL[o]*1.15+bgv*190;g=la*COL[o+1]*1.15+bgv*215;b=la*COL[o+2]*1.15+bgv*235;}
+        if(edge){var eb=mode==='full'?edge*55:edge*110;r+=eb;g+=eb;b+=eb;}
+        if(fl){r+=fl*255;g+=fl*255;b+=fl*255;}
+        r=r>255?255:r;g=g>255?255:g;b=b>255?255:b;
+        if(fm){var l=(.3*r+.59*g+.11*b),hn=Math.imul(x,374761393)+Math.imul(y,668265263)+fseed|0;hn=Math.imul(hn^(hn>>>13),1274126177);var gr=((hn^(hn>>>16))&255)/255-.5;
+          l=(l*wear[j]+10)*film.flick+gr*(34+l*.1);
+          l=l<0?0:l>255?255:l;var u=l/255,sr=18+u*(u<.5?250:236)+(u>.5?7:0),sg=11+u*u*38+u*184,sb=6+u*u*70+u*112;sr=sr>250?250:sr;
+          if(keep){var kk=keep*(l/(.3*r+.59*g+.11*b+1));kk=kk>1?1:kk;r=sr*(1-keep)+r*kk;g=sg*(1-keep)+g*kk;b=sb*(1-keep)+b*kk;}else{r=sr;g=sg;b=sb;}}
+        if(mode==='pal'){var k5=5/255,tq=th-.5;r=clamp(Math.round(r*k5+tq),0,5)*51;g=clamp(Math.round(g*k5+tq),0,5)*51;b=clamp(Math.round(b*k5+tq),0,5)*51;}
+        px[j]=0xff000000|(b<<16)|(g<<8)|r;}
     }}
+  if(fm){var si,di;                               /* scratches and dust sit on top of the picture */
+    for(si=0;si<film.scr.length;si++){var sc=film.scr[si];for(y=0;y<H;y++){if(hash2(y,sc[3])<.18)continue;x=sc[0]+Math.round(Math.sin(y*.045+sc[3])*1.3);if(x>=0&&x<W)px[y*W+x]=sc[2]>0?0xffaadcf0:0xff0a1420;}}
+    for(di=0;di<film.dust.length;di++){var du=film.dust[di],rr2=Math.ceil(du[2]),ax,ay;for(ay=-rr2;ay<=rr2;ay++)for(ax=-rr2;ax<=rr2;ax++){x=Math.round(du[0])+ax;y=Math.round(du[1])+ay;if(ax*ax+ay*ay<=du[2]*du[2]&&x>=0&&y>=0&&x<W&&y<H)px[y*W+x]=du[3]>0?0xffaadcf0:0xff0a1420;}}}
 }
 
 /* ================= World ================= */
@@ -276,7 +330,7 @@ function build(key){
   for(j=0;j<=GN;j++)for(i=0;i<=GN;i++)G[j*(GN+1)+i]=-site.depth(i*CS-HALF,j*CS-HALF);
   for(j=0;j<GN;j++)for(i=0;i<GN;i++){var n=fbm(i*.35+site.seed,j*.35),sl=Math.abs(G[j*(GN+1)+i]-G[(j+1)*(GN+1)+i+1]);
     var k=sl>1.2?.2+.1*n:.3+.14*n;GK[(j*GN+i)*2]=k;GK[(j*GN+i)*2+1]=k*(.9+.14*hash2(i,j));}
-  objs=[];rocks=[];nextId=10;
+  objs=[];rocks=[];nextId=10;WAT=site.tint;setCol(0,[215,235,225]);setCol(1,site.floor);setCol(2,[118,116,108]);setCol(3,[70,70,78]);setCol(4,[245,245,245]);
   function spot(dmin,dmax,far){for(var q=0;q<60;q++){var a=rr()*2*PI,d=(far?10:4)+rr()*(far?36:42);x=Math.cos(a)*d;z=Math.sin(a)*d;var dp=-gh(x,z);if(dp>=dmin&&dp<=dmax)return true;}return false;}
   for(i=0;i<site.rocks*2;i++){if(!spot(0,99))continue;var s=i<site.rocks?.6+rr()*1.4:.2+rr()*.3,o=inst(boulder(i*7+site.seed),x,gh(x,z)+s*.15,z,rr()*6,s);pose(o,0);rocks.push(o);}
   Object.keys(site.life).forEach(function(id){
@@ -291,7 +345,7 @@ function build(key){
       var mesh=id==='bullkelp'?kelp(Math.max(3,-gh(x,z)-.6-rr()*1.5),q*13+5):(S.mesh||(S.mesh=S.mk()));
       var sc=(S.scale||1)*(.85+rr()*.3),alt=S.alt?lerp(S.alt[0],S.alt[1],rr()):0;
       var o2=inst(mesh,x,gh(x,z)+alt,z,rr()*6.28,sc);
-      o2.sp=S;o2.id=nextId++;o2.wave=S.wave||null;o2.beh=S.beh;o2.den=!!S.den;o2.alt=alt;o2.hx=x;o2.hz=z;o2.speed=(S.speed||0)*(.8+rr()*.4);o2.ph=rr()*6.28;
+      o2.sp=S;o2.id=nextId++;setCol(o2.id,HUE[id]);o2.wave=S.wave||null;o2.beh=S.beh;o2.den=!!S.den;o2.alt=alt;o2.hx=x;o2.hz=z;o2.speed=(S.speed||0)*(.8+rr()*.4);o2.ph=rr()*6.28;
       o2.orbit=S.beh==='pass'?20+rr()*10:S.beh==='school'?5+rr()*3:S.beh==='crawl'?2.5+rr()*2:S.beh==='drift'?6:2.5+rr()*4;
       if(S.wave==='fish'){o2.len=0;for(var e=0;e<mesh.v.length;e+=3)o2.len=Math.max(o2.len,mesh.v[e]*2);o2.wf=S.beh==='rest'||S.den?1.6:4+rr()*2;o2.wa=S.beh==='rest'||S.den?.02:.07;}
       if(S.wave==='sway'){o2.h=0;for(var e2=1;e2<mesh.v.length;e2+=3)o2.h=Math.max(o2.h,mesh.v[e2]);o2.wa=id==='bullkelp'?.9:o2.h*.16;}
@@ -405,7 +459,7 @@ function renderBook(el,fresh){
 /* ================= Game ================= */
 var cv=$('view'),g=cv.getContext('2d'),im=null,px=null,view=null;
 var state='menu',choice={suit:'wet',tank:'s80',light:'spot',site:'kelp'},D=null,keys={},look={dx:0,dy:0},stick={x:0,y:0,on:false},vert=0,paused=false,last=0,T=0,ride=null;
-function fit(){var r=$('sim').getBoundingClientRect(),asp=clamp(r.width/Math.max(1,r.height),.5,2.4),w=Math.round(Math.sqrt(44000*asp)),h=Math.round(w/asp);
+function fit(){var r=$('sim').getBoundingClientRect(),asp=clamp(r.width/Math.max(1,r.height),.5,2.4),w=Math.round(Math.sqrt(STYLE.px*asp)),h=Math.round(w/asp);
   if(view&&view.W===w&&view.H===h)return;view=target(w,h);cv.width=w;cv.height=h;im=g.createImageData(w,h);px=new Uint32Array(im.data.buffer);}
 window.addEventListener('resize',function(){if(state==='boat'||state==='dive')fit();});
 function show(id){['p-brief','p-gear','p-site','p-debrief','p-book'].forEach(function(p){$(p).hidden=p!==id;});$('sim').hidden=true;document.documentElement.classList.remove('diving');
@@ -417,6 +471,7 @@ var ARROWS=['\u2191','\u2197','\u2192','\u2198','\u2193','\u2199','\u2190','\u21
 function startRide(){
   var S=SITES[choice.site];build(choice.site);if(!boat)buildBoat();
   state='boat';$('sim').hidden=false;document.documentElement.classList.add('diving');['p-brief','p-gear','p-site','p-debrief','p-book'].forEach(function(p){$(p).hidden=true;});
+  setCol(1,[60,120,140]);setCol(5,[45,70,55]);setCol(6,[225,215,190]);
   fit();R=view;ride={t:0,z:-170,done:false};cam.x=0;cam.y=2.55;cam.z=-170;cam.yaw=0;cam.pitch=-.06;
   env.under=false;env.vis=900;env.torch=0;$('hud').hidden=true;$('ride').hidden=false;$('stride').hidden=true;$('touch').hidden=true;$('pause').hidden=true;
   $('ride-say').textContent='Running out to '+S.name+'. '+S.where+'.';
@@ -426,7 +481,7 @@ function startDive(){
   var S=SITES[choice.site],su=GEAR.suit[choice.suit],tk=GEAR.tank[choice.tank],li=GEAR.light[choice.light];
   D={site:choice.site,air:tk.litres*tk.bar,litres:tk.litres,bar0:tk.bar,warm:1,warmMin:su.warm*(S.temp/10),squeeze:su.squeeze,speed:su.speed,light:li,lightOn:li.cone>0&&S.kd<14,
      t:0,max:0,load:0,vx:0,vy:0,vz:0,prof:[],found:{},scan:null,scanT:0,stop:0,stopDone:false,fast:0,deco:false,warned:{},end:null,splash:1,lastY:-1.6,rate:0,sayT:0};
-  state='dive';cam.x=0;cam.y=-1.6;cam.z=4;cam.yaw=0;cam.pitch=-.35;env.under=true;env.vis=S.vis;env.kd=S.kd;
+  setCol(1,S.floor);state='dive';cam.x=0;cam.y=-1.6;cam.z=4;cam.yaw=0;cam.pitch=-.35;env.under=true;env.vis=S.vis;env.kd=S.kd;
   $('ride').hidden=true;$('hud').hidden=false;$('touch').hidden=!touchy;$('h-light').hidden=!li.cone;$('surface').hidden=true;
   say(touchy?'Left thumb swims, right thumb looks. Hold an animal in the diamond to log it.':'Click the view to look with the mouse. W A S D swim, Space up, C down. Hold an animal in the diamond to log it.',9000);
   hudCount();
@@ -631,5 +686,6 @@ $('open-book').addEventListener('click',function(){openBook('p-brief');});
 $('d-book').addEventListener('click',function(){var fresh={};if(D)Object.keys(D.found).forEach(function(id){if(D.found[id].fresh)fresh[id]=1;});openBook('p-debrief',fresh);});
 $('bk-back').addEventListener('click',function(){show(bookFrom);brief();});
 $('bk-clear').addEventListener('click',function(){if(confirm('Erase your logbook on this device? This cannot be undone.')){book={sp:{},dives:[]};saveBook();openBook(bookFrom);brief();}});
-window.__dive={state:function(){return state;},D:function(){return D;},cam:cam,objs:function(){return objs;},book:function(){return book;},gh:function(x,z){return gh(x,z);},choice:choice,SPECIES:SPECIES,end:endDive};
+try{var qs=new URLSearchParams(location.search).get('style');if(qs&&STYLES[qs])STYLE=STYLES[qs];}catch(e){}
+window.__dive={styles:STYLES,setStyle:function(k){if(STYLES[k]){STYLE=STYLES[k];view=null;if(state==='boat'||state==='dive')fit();}},bench:function(n){var t0=performance.now(),i;R=view;for(i=0;i<n;i++){setCam();clear();drawWorld(T,0);compose(px,T,-cam.y,0);}return(performance.now()-t0)/n;},state:function(){return state;},D:function(){return D;},cam:cam,objs:function(){return objs;},book:function(){return book;},gh:function(x,z){return gh(x,z);},choice:choice,SPECIES:SPECIES,end:endDive};
 })();
