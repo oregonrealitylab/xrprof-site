@@ -99,7 +99,8 @@ function cleanAnchor(a) {
   const w = Array.isArray(a.w) && a.w.length === 3 ? a.w.map((n) => num(n, -0.5, 1.5, 0)) : null;
   const at = Array.isArray(a.at) && a.at.length === 3 && a.at.every((n) => Number.isFinite(+n)) ? a.at.map((n) => +(+n).toFixed(5)) : null;
   if (!at) return null;
-  return { mesh: clean(a.mesh, 120), tri, w: w && w.map((n) => +n.toFixed(5)), at };
+  const rel = Array.isArray(a.rel) && a.rel.length === 3 && a.rel.every((n) => Number.isFinite(+n)) ? a.rel.map((n) => +num(n, -1, 2, 0).toFixed(3)) : null;
+  return { mesh: clean(a.mesh, 120), tri, w: w && w.map((n) => +n.toFixed(5)), at, rel };
 }
 
 export class Store extends DurableObject {
@@ -307,6 +308,18 @@ export class Store extends DurableObject {
         for (const t of ["comments", "threads", "opens", "people", "projects"]) this.sql.exec(`DELETE FROM ${t} WHERE slug = ?`, p.slug);
         return json({ ok: true });
       }
+    }
+    // Everything said about a project, for the developer to download and analyse.
+    if ((m = path.match(/^\/api\/admin\/projects\/([a-z0-9-]{1,48})\/export$/)) && method === "GET") {
+      if (!admin) return fail(403, "Developer only.");
+      const p = this.project(m[1]);
+      if (!p) return fail(404, "No such project.");
+      const tasks = this.tasksOf(p);
+      return json({
+        name: p.name, slug: p.slug, intro: p.intro, exported: Date.now(),
+        people: this.sql.exec("SELECT name, seen FROM people WHERE slug = ? ORDER BY name", p.slug).toArray(),
+        tasks: tasks.map((t) => ({ id: t.id, title: t.title, kind: t.kind, clips: t.clips, file: t.file, threads: this.threadsOf(p.slug, t.id) })),
+      });
     }
     // Upload a model for a project. The file arrives as the request body and is kept in 1 MB pieces.
     if ((m = path.match(/^\/api\/admin\/projects\/([a-z0-9-]{1,48})\/files$/)) && method === "POST") {

@@ -204,7 +204,22 @@ async function viewProject(slug) {
         h('li', {}, h('b', {}, 'Finish a task: '), 'once you have left a comment or a note, it is ticked off here.'))),
   ];
   if (isAdmin()) {
+    const exportAs = async (e, kind) => {
+      busy(e.currentTarget, true, 'Preparing…'); const btn = e.currentTarget;
+      try {
+        const data = await api('/api/admin/projects/' + slug + '/export');
+        const stamp = new Date(data.exported).toISOString().slice(0, 10);
+        if (kind === 'csv') download(slug + '-comments-' + stamp + '.csv', exportCsv(data), 'text/csv');
+        else download(slug + '-comments-' + stamp + '.md', exportMarkdown(data), 'text/markdown');
+      } catch (ex) { toast(ex.message); }
+      busy(btn, false);
+    };
     kids.push(h('p', { class: 'row' }, h('a', { class: 'btn ghost', href: '#/p/' + slug + '/setup' }, 'Project setup')));
+    kids.push(h('section', { class: 'card' }, h('h2', {}, 'Export comments'),
+      h('p', {}, 'Download everything reviewers have said, with the task, spot, moment, replies and status of each comment. The report file is written to be read by a person or handed to an AI assistant for a summary; the spreadsheet has one row per comment.'),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn', type: 'button', onclick: (e) => exportAs(e, 'md') }, 'Download report file (.md)'),
+        h('button', { class: 'btn ghost', type: 'button', onclick: (e) => exportAs(e, 'csv') }, 'Download spreadsheet (.csv)'))));
     kids.push(h('section', {}, h('h2', {}, 'Reviewers'), p.people.length ? h('div', { class: 'scroll' }, h('table', {},
       h('thead', {}, h('tr', {}, h('th', {}, 'Name'), p.tasks.map((t) => h('th', { text: t.title })), h('th', {}, 'Last seen'))),
       h('tbody', {}, p.people.map((r) => h('tr', {}, h('td', { text: r.name }),
@@ -218,7 +233,7 @@ async function viewProject(slug) {
 async function viewSetup(slug) {
   const body = h('div', {}, h('p', { class: 'dim' }, 'Loading…'));
   shell('', body);
-  const { readClips, fetchModel, rememberModel } = await import('./viewer.js?v=1');
+  const { readClips, fetchModel, rememberModel } = await import('./viewer.js?v=2');
   let p, tasks, clipsOf = new Map(); // model id -> [{ name, duration }]
   const load = async () => { p = await api('/api/admin/projects/' + slug); tasks = p.tasks.map((t) => ({ id: t.id, kind: t.kind, title: t.title, guide: t.guide, file: t.file, clips: t.clips.map((c) => ({ ...c })) })); };
   try { await load(); } catch (ex) { body.replaceChildren(h('p', { class: 'err', text: ex.message }), h('a', { class: 'btn ghost', href: '#/' }, 'All projects')); return; }
@@ -352,7 +367,7 @@ async function viewTask(slug, taskId) {
   };
   drawStatus();
 
-  const { createViewer, fetchModel } = await import('./viewer.js?v=1');
+  const { createViewer, fetchModel } = await import('./viewer.js?v=2');
   let buffer;
   try { buffer = await fetchModel(API + '/api/p/' + slug + '/file/' + task.file, session.token, task.file, (f) => { loading.querySelector('i').style.width = Math.round(f * 100) + '%'; }); }
   catch (ex) { return fail(ex.message); }
@@ -538,6 +553,68 @@ async function viewTask(slug, taskId) {
   await refresh(); if (dead) return;
   drawPanel();
   timer = setInterval(() => { if (!document.hidden) refresh(true); }, 8000);
+}
+/* ---------- export ---------- */
+function download(name, text, type) {
+  const url = URL.createObjectURL(new Blob([text], { type: type + ';charset=utf-8' }));
+  const a = h('a', { href: url, download: name }); document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+const FPS_X = 30;
+const when = (t) => new Date(t).toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+const clipLabel = (task, name) => (task.clips.find((c) => c.name === name) || {}).label || name;
+function momentOf(task, th) {
+  if (task.kind !== 'animation' || th.kind !== 'spot' || !th.clip) return '';
+  return (th.time < 0 ? 'whole animation' : th.time.toFixed(2) + ' s (frame ' + Math.round(th.time * FPS_X) + ')') + ', clip "' + clipLabel(task, th.clip) + '"';
+}
+// Where a spot sits, as percentages across the model's resting bounding box along its own x, y and z axes.
+function spotOf(th) {
+  const a = th.anchor; if (!a) return '';
+  const pct = a.rel ? 'x ' + Math.round(a.rel[0] * 100) + '%, y ' + Math.round(a.rel[1] * 100) + '%, z ' + Math.round(a.rel[2] * 100) + '% of the bounding box' : '';
+  return [pct, 'coordinates (' + a.at.map((n) => (+n).toFixed(2)).join(', ') + ')'].filter(Boolean).join('; ');
+}
+function exportMarkdown(d) {
+  const all = d.tasks.flatMap((t) => t.threads), spots = all.filter((t) => t.kind === 'spot');
+  const out = ['# ' + d.name + ': review comments', '',
+    'Exported ' + when(d.exported) + ' from xrprof.org/client-eval.', '',
+    '- Reviewers who signed in: ' + (d.people.map((r) => r.name).join(', ') || 'none'),
+    '- Threads: ' + all.length + ' (' + spots.length + ' pinned to the model, ' + (all.length - spots.length) + ' general notes)',
+    '- Pinned threads still open: ' + spots.filter((t) => !t.resolved).length + '; resolved: ' + spots.filter((t) => t.resolved).length, '',
+    '## How to read this file', '',
+    '- Each task is one item on the reviewers\' checklist. A thread is a first comment plus its replies.',
+    '- "Spot" gives where a pinned comment sits: percentages across the model\'s resting bounding box along its own x, y and z axes, then raw model coordinates.',
+    '- "Moment" gives the time, frame (30 per second) and clip an animation comment is about.',
+    '- Authors marked (developer) are the project\'s developer; all others are reviewers.', ''];
+  d.tasks.forEach((task, i) => {
+    out.push('## Task ' + (i + 1) + ': ' + task.title, '', 'Kind: ' + (task.kind === 'animation' ? 'animation (' + task.clips.map((c) => c.label).join('; ') + ')' : 'still model'), '');
+    if (!task.threads.length) { out.push('No comments on this task.', ''); return; }
+    let n = 0;
+    for (const th of task.threads) {
+      const head = th.kind === 'spot' ? 'Comment ' + (++n) + ' (pinned to the model, ' + (th.resolved ? 'resolved' : 'open') + ')' : th.kind === 'ok' ? 'Reviewed with nothing to flag' : 'General note';
+      out.push('### ' + head, '');
+      if (th.kind === 'spot') out.push('- Spot: ' + spotOf(th) + (th.file !== task.file ? ' (placed on an earlier version of the model)' : ''));
+      if (momentOf(task, th)) out.push('- Moment: ' + momentOf(task, th));
+      if (th.kind === 'spot' || momentOf(task, th)) out.push('');
+      for (const c of th.comments) out.push('**' + c.author + '**' + (c.role === 'developer' ? ' (developer)' : '') + ', ' + when(c.at) + ':', '', ...c.body.split('\n').map((l) => '> ' + l), '');
+    }
+  });
+  return out.join('\n');
+}
+function exportCsv(d) {
+  const q = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const rows = [['Task', 'Thread', 'Type', 'Status', 'Clip', 'Time (s)', 'Frame', 'Spot', 'Author', 'Role', 'Posted (UTC)', 'Comment']];
+  d.tasks.forEach((task, i) => {
+    let n = 0;
+    for (const th of task.threads) {
+      const label = th.kind === 'spot' ? 'Comment ' + (++n) : th.kind === 'ok' ? 'Nothing to flag' : 'General note';
+      const timed = task.kind === 'animation' && th.kind === 'spot' && th.clip;
+      th.comments.forEach((c, j) => rows.push([(i + 1) + '. ' + task.title, label, j ? 'Reply' : th.kind === 'spot' ? 'Pinned comment' : 'Note',
+        th.kind === 'spot' ? (th.resolved ? 'Resolved' : 'Open') : '', timed ? clipLabel(task, th.clip) : '',
+        timed ? (th.time < 0 ? 'whole animation' : th.time.toFixed(2)) : '', timed && th.time >= 0 ? Math.round(th.time * FPS_X) : '',
+        th.kind === 'spot' ? spotOf(th) : '', c.author, c.role, when(c.at).replace(' UTC', ''), c.body]));
+    }
+  });
+  return '\ufeff' + rows.map((r) => r.map(q).join(',')).join('\r\n') + '\r\n';
 }
 // Guide text: lines starting with "- " become a list.
 function guideBlock(text) {
