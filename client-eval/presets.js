@@ -6,7 +6,7 @@ export const PRESETS = [
     id: 'blue-whale',
     name: 'Blue whale: model, swim, feeding',
     intro: 'Thank you for reviewing this blue whale for the Hatfield Marine Science Center AR exhibit. ' +
-      'Work through the checklist in order. In each viewer, double-click any spot on the whale to leave a comment exactly there.',
+      'Work through the checklist in order. Each one opens the whale in 3D, with a short guide the first time. Point at any spot to leave a comment exactly there.',
     tasks: [
       {
         id: 'model', kind: 'model', title: 'Review 3D Model',
@@ -47,7 +47,7 @@ export const PRESETS = [
   {
     id: 'model-and-clips',
     name: 'Model, then one task per animation',
-    intro: 'Work through the checklist in order. In each viewer, double-click any spot on the model to leave a comment exactly there.',
+    intro: 'Work through the checklist in order. Each one opens the model in 3D, with a short guide the first time. Point at any spot to leave a comment exactly there.',
     tasks: [{ id: 'model', kind: 'model', title: 'Review 3D Model', guide: 'Look at the overall shape, proportions, surface detail and colour.' }],
     perClip: true,
   },
@@ -66,7 +66,7 @@ export function buildTasks(preset, fileId, clipNames) {
   if (preset.perClip)
     clipNames.forEach((name, i) => tasks.push({
       id: 'clip-' + (i + 1), kind: 'animation', title: 'Review animation: ' + name.replace(/_/g, ' '),
-      guide: 'Play, pause and slow the animation. Double-click the model to comment on a spot at that moment.',
+      guide: 'Play, pause and slow the animation. Double-click (or double-tap) the model to comment on a spot at that moment.',
       file: fileId, clips: [{ name, label: name.replace(/_/g, ' ') }],
     }));
   return tasks;

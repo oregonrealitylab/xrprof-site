@@ -1,7 +1,8 @@
 // xrprof client eval: the page. Talks to the backend at client-eval.xrprof.org.
 //   Reviewers sign in with a project password and a name, then work through a checklist.
 //   The developer signs in with the developer password to create projects and answer comments.
-import { PRESETS, buildTasks } from './presets.js?v=1';
+import { PRESETS, buildTasks } from './presets.js?v=2';
+import { createTour, words, guideSeen, onDeviceChange } from './tour.js?v=1';
 
 const local = ['localhost', '127.0.0.1'].includes(location.hostname);
 const API = local ? 'http://' + location.hostname + ':8787' : 'https://client-eval.xrprof.org';
@@ -127,7 +128,7 @@ function viewGate() {
     } },
       h('h2', {}, dev ? 'Developer sign-in' : 'Reviewer sign-in'),
       h('p', { class: 'dim' }, dev ? 'Reviewers don\u2019t need this. They sign in with a project password.'
-        : 'Enter the name you want shown on your comments and the password you were sent.'),
+        : 'No account needed. Type the name you want shown beside your comments, and the password you were sent. A short guide will show you around.'),
       h('label', { for: 'gname' }, dev ? 'Name shown on your replies' : 'Your name'), name,
       h('label', { for: 'gpw' }, dev ? 'Developer password' : 'Project password'), pw,
       err, btn, setup);
@@ -179,6 +180,7 @@ async function viewProject(slug) {
   catch (ex) { fill(body, h('p', { class: 'err', text: ex.message }), isAdmin() ? h('a', { class: 'btn ghost', href: '#/' }, 'All projects') : null); return; }
   document.title = p.name + ' | Client Eval';
   const done = p.tasks.filter((t) => t.done).length, next = p.tasks.find((t) => !t.done && t.file);
+  const started = p.tasks.some((t) => t.done || t.opened), w = words();
   const items = p.tasks.map((t, i) => {
     const ready = !!t.file;
     const status = !ready ? 'Not ready yet: no model uploaded'
@@ -188,20 +190,29 @@ async function viewProject(slug) {
     return h('li', { class: 'task' + (t.done ? ' done' : '') + (t === next && !isAdmin() ? ' next' : '') },
       h('span', { class: 'box', role: 'img', 'aria-label': t.done ? 'Reviewed' : 'Not yet reviewed' }, t.done ? '\u2713' : ''),
       h('div', { class: 'tinfo' }, h('h3', {}, (i + 1) + '. ' + t.title), h('p', { class: 'dim', text: status })),
-      ready ? h('a', { class: 'btn' + (t.done && !isAdmin() ? ' ghost' : ''), href: '#/p/' + slug + '/t/' + t.id }, t.done && !isAdmin() ? 'Open again' : t.title) : null);
+      ready ? h('a', { class: 'btn' + (t.done && !isAdmin() ? ' ghost' : '') + (t === next && !isAdmin() ? ' go' : ''), href: '#/p/' + slug + '/t/' + t.id, 'aria-label': (t === next && !isAdmin() ? (started ? 'Continue: ' : 'Start here: ') : '') + t.title },
+        t.done && !isAdmin() ? 'Open again' : t === next && !isAdmin() ? (started ? 'Continue \u2192' : 'Start here \u2192') : t.title) : null);
   });
   const kids = [
     isAdmin() ? h('p', {}, h('a', { class: 'link', href: '#/' }, '\u2190 All projects')) : null,
     h('h1', { text: p.name }),
     p.intro ? h('p', { class: 'lead', text: p.intro }) : null,
+    !isAdmin() && !started && next ? h('section', { class: 'card welcome' },
+      h('h2', {}, 'Welcome, ' + session.name.trim().replace(/\.$/, '') + '. New to this? It\u2019s simple.'),
+      h('ol', { class: 'wsteps' },
+        h('li', {}, h('span', { class: 'wn' }, '1'), h('span', {}, h('b', {}, 'Press the gold \u201cStart here\u201d button'), ' below to open the first item.')),
+        h('li', {}, h('span', { class: 'wn' }, '2'), h('span', {}, h('b', {}, 'A short guide shows you how'), ' to turn the model, zoom in and watch it move. It takes about a minute.')),
+        h('li', {}, h('span', { class: 'wn' }, '3'), h('span', {}, h('b', {}, 'Point at anything that looks wrong'), ' and say why, in your own words. There are no wrong answers, and you can\u2019t break anything.'))),
+      h('p', { class: 'dim small' }, 'Nothing to install. You can stop at any time and come back with the same link; your comments are kept.')) : null,
     isAdmin() ? null : h('p', { class: 'progress' }, h('b', {}, done + ' of ' + p.tasks.length), ' reviewed', done === p.tasks.length && p.tasks.length ? '. Thank you, that\u2019s everything.' : ''),
     p.tasks.length ? h('ol', { class: 'tasks' }, items) : h('p', { class: 'dim' }, isAdmin() ? 'This project has no tasks yet. Open project setup to upload a model.' : 'Nothing to review yet. Please check back soon.'),
     h('section', { class: 'card how' }, h('h2', {}, 'How reviewing works'),
       h('ul', {},
-        h('li', {}, h('b', {}, 'Look around: '), 'drag to rotate, scroll or pinch to zoom, right-drag or two-finger drag to move.'),
-        h('li', {}, h('b', {}, 'Comment on a spot: '), 'double-click (or double-tap) the model. A glowing orb marks the place.'),
-        h('li', {}, h('b', {}, 'Join a conversation: '), 'click any orb to read it and reply.'),
-        h('li', {}, h('b', {}, 'Finish a task: '), 'once you have left a comment or a note, it is ticked off here.'))),
+        h('li', {}, h('b', {}, 'Look around: '), w.rotate.toLowerCase() + ' to turn the model. ' + w.zoom + ' to zoom. ' + w.move + ' to slide it.'),
+        h('li', {}, h('b', {}, 'Comment on a spot: '), w.spotShort + ' on the model. A glowing dot marks the place.'),
+        h('li', {}, h('b', {}, 'Join a conversation: '), w.press + ' any dot to read it and reply.'),
+        h('li', {}, h('b', {}, 'Finish a task: '), 'once you have left a comment or a note, it is ticked off here.')),
+      h('p', { class: 'dim small' }, 'Inside each task, the \u201c? Help\u201d button walks you through this step by step.')),
   ];
   if (isAdmin()) {
     const exportAs = async (e, kind) => {
@@ -233,7 +244,7 @@ async function viewProject(slug) {
 async function viewSetup(slug) {
   const body = h('div', {}, h('p', { class: 'dim' }, 'Loading…'));
   shell('', body);
-  const { readClips, fetchModel, rememberModel } = await import('./viewer.js?v=3');
+  const { readClips, fetchModel, rememberModel } = await import('./viewer.js?v=4');
   let p, tasks, clipsOf = new Map(); // model id -> [{ name, duration }]
   const load = async () => { p = await api('/api/admin/projects/' + slug); tasks = p.tasks.map((t) => ({ id: t.id, kind: t.kind, title: t.title, guide: t.guide, file: t.file, clips: t.clips.map((c) => ({ ...c })) })); };
   try { await load(); } catch (ex) { body.replaceChildren(h('p', { class: 'err', text: ex.message }), h('a', { class: 'btn ghost', href: '#/' }, 'All projects')); return; }
@@ -344,12 +355,15 @@ async function viewTask(slug, taskId) {
   const stage = h('div', { class: 'vstage' }), panel = h('aside', { class: 'vpanel', 'aria-label': 'Comments' });
   const loading = h('div', { class: 'vload' }, h('p', {}, 'Loading model…'), h('div', { class: 'bar' }, h('i', {})));
   const titleEl = h('h1', {}), chip = h('span', { class: 'chip' }), nextEl = h('span', {});
+  let tour = null;
+  const helpBtn = h('button', { class: 'btn ghost sm help', type: 'button', hidden: true, onclick: () => { if (tour) tour.running ? tour.stop(false) : tour.start(true); } }, '? Help');
   stage.append(loading);
   app.append(h('div', { class: 'viewer' },
-    h('header', { class: 'vbar' }, h('a', { class: 'btn ghost sm', href: '#/p/' + slug }, '\u2190 Checklist'), titleEl, chip, nextEl),
+    h('header', { class: 'vbar' }, h('a', { class: 'btn ghost sm', href: '#/p/' + slug }, '\u2190 Checklist'), titleEl, chip, nextEl, helpBtn),
     h('div', { class: 'vmain' }, stage, panel)));
-  cleanup = () => { dead = true; clearInterval(timer); document.removeEventListener('keydown', onKey); if (viewer) viewer.dispose(); };
+  cleanup = () => { dead = true; clearInterval(timer); if (tour) tour.stop(false); offDevice(); document.removeEventListener('keydown', onKey); if (viewer) viewer.dispose(); };
 
+  let hintEl = null, offDevice = () => {};
   const fail = (msg) => { loading.replaceChildren(h('p', { class: 'err', text: msg }), h('a', { class: 'btn', href: '#/p/' + slug }, 'Back to the checklist')); };
   const loadProject = async () => { p = await api('/api/p/' + slug); task = p.tasks.find((t) => t.id === taskId); };
   try { await loadProject(); } catch (ex) { return fail(ex.message); }
@@ -367,7 +381,7 @@ async function viewTask(slug, taskId) {
   };
   drawStatus();
 
-  const { createViewer, fetchModel } = await import('./viewer.js?v=3');
+  const { createViewer, fetchModel } = await import('./viewer.js?v=4');
   let buffer;
   try { buffer = await fetchModel(API + '/api/p/' + slug + '/file/' + task.file, session.token, task.file, (f) => { loading.querySelector('i').style.width = Math.round(f * 100) + '%'; }); }
   catch (ex) { return fail(ex.message); }
@@ -410,8 +424,8 @@ async function viewTask(slug, taskId) {
 
   try {
     viewer = await createViewer({ host: stage, buffer, clips: task.kind === 'animation' ? task.clips : [], onTick,
-      onSpot: (s) => { if (task.kind === 'animation') viewer.pause(); viewer.select(null); viewer.setPending(s.anchor); mode = { kind: 'compose', spot: s }; drawPanel(); },
-      onOrb: (id) => openThread(id) });
+      onSpot: (s) => { if (task.kind === 'animation') viewer.pause(); viewer.select(null); viewer.setPending(s.anchor); mode = { kind: 'compose', spot: s }; drawPanel(); if (tour) tour.event('spot'); },
+      onOrb: (id) => { openThread(id); if (tour) tour.event('orb'); } });
   } catch (ex) { console.error(ex); return fail('This model could not be shown in your browser.'); }
   if (dead) { viewer.dispose(); viewer = null; return; }
   loading.remove();
@@ -427,8 +441,13 @@ async function viewTask(slug, taskId) {
       h('button', { class: 'btn ghost sm', type: 'button', onclick: () => viewer.resetView() }, 'Reset view'),
       seg('Background', [['dark', 'Dark'], ['sea', 'Sea'], ['light', 'Light']], (v) => viewer.setBackground(v)),
       seg('Skin', [[false, 'Textured'], [true, 'Plain']], (v) => viewer.setPlain(v))),
-    h('p', { class: 'vhint' }, 'Drag to rotate \u00b7 scroll or pinch to zoom \u00b7 ', h('b', {}, 'double-click a spot to comment')));
-  if (transport) stage.append(transport);
+    hintEl = h('p', { class: 'vhint' }));
+  const drawHint = () => { const w = words(); fill(hintEl, w.rotate + ' to turn \u00b7 ' + w.zoom.toLowerCase() + ' to zoom \u00b7 ', h('b', {}, w.spotShort + ' to comment')); };
+  drawHint();
+  if (transport) {
+    stage.append(transport);
+    for (const ev of ['input', 'click']) transport.addEventListener(ev, () => { if (tour) tour.event('transport'); });
+  }
   const onKey = (e) => {
     if (!viewer || /INPUT|TEXTAREA|SELECT|BUTTON/.test(e.target.tagName) || task.kind !== 'animation') return;
     if (e.key === ' ') { e.preventDefault(); viewer.toggle(); }
@@ -480,7 +499,8 @@ async function viewTask(slug, taskId) {
     return { form, ta };
   };
 
-  function drawPanel() {
+  function drawPanel() { paintPanel(); if (tour) tour.retarget(); }
+  function paintPanel() {
     cmp = null;
     if (mode.kind === 'compose') {
       const s = mode.spot;
@@ -502,11 +522,11 @@ async function viewTask(slug, taskId) {
       const w = writer('What do you notice here?', 'Post comment', async (text) => {
         const whole = cmp && cmp.whole.checked;
         const out = await api('/api/p/' + slug + '/threads', { body: { task: taskId, kind: 'spot', anchor: s.anchor, clip: viewer.state.clip, time: whole ? null : viewer.state.time, body: text } });
-        viewer.setPending(null); mode = { kind: 'thread', id: out.id }; await afterMine(); viewer.select(out.id); drawPanel();
+        viewer.setPending(null); mode = { kind: 'thread', id: out.id }; await afterMine(); viewer.select(out.id); drawPanel(); if (tour) tour.event('posted');
       });
       fill(panel, h('h2', {}, 'New comment on this spot'),
-        h('p', { class: 'dim' }, 'The white orb marks the spot you picked.'),
-        when, w.form, h('button', { class: 'link', type: 'button', onclick: () => { viewer.setPending(null); mode = { kind: 'list' }; drawPanel(); } }, 'Cancel'));
+        h('p', { class: 'dim' }, 'The white dot on the model marks the spot you picked.'),
+        when, w.form, h('button', { class: 'link', type: 'button', onclick: () => { viewer.setPending(null); mode = { kind: 'list' }; drawPanel(); if (tour) tour.event('cancel'); } }, 'Cancel'));
       w.ta.focus();
       return;
     }
@@ -542,7 +562,7 @@ async function viewTask(slug, taskId) {
     fill(panel, 
       task.guide ? h('details', { class: 'guide', open: !threads.length }, h('summary', {}, 'What to look at'), guideBlock(task.guide)) : null,
       h('h2', {}, 'Comments on the model', h('span', { class: 'count' }, sp.length)),
-      sp.length ? h('ul', { class: 'tlist' }, sp.map(row)) : h('p', { class: 'dim' }, 'None yet. Double-click a spot on the model to leave the first one.'),
+      sp.length ? h('ul', { class: 'tlist' }, sp.map(row)) : h('p', { class: 'dim' }, 'None yet. ' + words().spot + ' on the model to leave the first one.'),
       h('h2', {}, 'General notes', h('span', { class: 'count' }, notes.length)),
       notes.length ? h('ul', { class: 'tlist' }, notes.map(row)) : null,
       w.form,
@@ -552,6 +572,10 @@ async function viewTask(slug, taskId) {
   api('/api/p/' + slug + '/open', { body: { task: taskId } }).catch(() => {});
   await refresh(); if (dead) return;
   drawPanel();
+  tour = createTour({ stage, viewer, animated: task.kind === 'animation', hasPins: () => spots().length > 0 });
+  helpBtn.hidden = false;
+  offDevice = onDeviceChange(() => { drawHint(); if (mode.kind === 'list' && !typing()) drawPanel(); });
+  if (!isAdmin()) tour.auto();
   timer = setInterval(() => { if (!document.hidden) refresh(true); }, 8000);
 }
 /* ---------- export ---------- */

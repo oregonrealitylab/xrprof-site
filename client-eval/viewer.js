@@ -264,6 +264,8 @@ export async function createViewer({ host, buffer, clips = [], onSpot, onOrb, on
     toggle() { state.playing ? pause() : play(); },
     step(frames) { pause(); seek(state.time + frames / 30); },
     select(id) { selected = id; },
+    // Where the camera is, so the first-visit guide can tell when someone has turned or zoomed the model.
+    viewState() { return { az: controls.getAzimuthalAngle(), pol: controls.getPolarAngle(), dist: camera.position.distanceTo(controls.target) }; },
     // Turn the camera to face a comment without changing the zoom much.
     lookAt(id) {
       const o = orbs.get(id); if (!o) return;
