@@ -1,0 +1,14 @@
+{
+  // Backend for xrprof.org/client-eval/ — deploys to client-eval.xrprof.org
+  // The developer password is a secret named ADMIN_PASSWORD, set in the Cloudflare dashboard.
+  // Projects, reviewer passwords, uploaded models and every comment are kept by the Store object.
+  // Models are uploaded through the page and never live in this (public) repository.
+  "name": "xrprof-client-eval",
+  "main": "src/index.js",
+  "compatibility_date": "2025-10-01",
+  "routes": [{ "pattern": "client-eval.xrprof.org", "custom_domain": true }],
+  "durable_objects": {
+    "bindings": [{ "name": "STORE", "class_name": "Store" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Store"] }]
+}
