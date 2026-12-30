@@ -100,7 +100,8 @@ function cleanAnchor(a) {
   const at = Array.isArray(a.at) && a.at.length === 3 && a.at.every((n) => Number.isFinite(+n)) ? a.at.map((n) => +(+n).toFixed(5)) : null;
   if (!at) return null;
   const rel = Array.isArray(a.rel) && a.rel.length === 3 && a.rel.every((n) => Number.isFinite(+n)) ? a.rel.map((n) => +num(n, -1, 2, 0).toFixed(3)) : null;
-  return { mesh: clean(a.mesh, 120), tri, w: w && w.map((n) => +n.toFixed(5)), at, rel };
+  const n = Number.isInteger(a.n) && a.n > 0 && a.n < 5e6 ? a.n : null; // vertex count of the mesh the pin was put on
+  return { mesh: clean(a.mesh, 120), tri, w: w && w.map((x) => +x.toFixed(5)), at, rel, n };
 }
 
 export class Store extends DurableObject {

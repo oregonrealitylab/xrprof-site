@@ -138,10 +138,15 @@ export async function createViewer({ host, buffer, clips = [], onSpot, onOrb, on
   const vA = new THREE.Vector3(), vB = new THREE.Vector3(), vC = new THREE.Vector3(), vP = new THREE.Vector3();
   function resolveAnchor(anchor, live) {
     const at = new THREE.Vector3().fromArray(anchor.at);
-    if (!live || !anchor.tri || !anchor.w) return { at };
+    // A pin rides on its triangle of the mesh. That still holds after the model file is replaced, as long as the
+    // replacement has the same mesh (same name and vertex count), which is the case for a re-export with new
+    // textures or animation. Only a different mesh leaves the pin at the place it was first put.
+    if (!anchor.tri || !anchor.w) return { at };
     const [i, name] = [parseInt(anchor.mesh, 10), String(anchor.mesh).replace(/^\d+:/, '')];
     const mesh = (meshes[i] && meshes[i].name === name && meshes[i]) || meshes.find((m) => m.name === name);
-    if (!mesh || anchor.tri.some((n) => n >= mesh.geometry.attributes.position.count)) return { at };
+    const count = mesh ? mesh.geometry.attributes.position.count : 0;
+    if (!mesh || anchor.tri.some((n) => n >= count)) return { at };
+    if (!live && anchor.n && anchor.n !== count) return { at };
     return { at, mesh, tri: anchor.tri, w: anchor.w };
   }
   function place(o, out) {
@@ -199,7 +204,7 @@ export async function createViewer({ host, buffer, clips = [], onSpot, onOrb, on
     const b = hit.barycoord || new THREE.Vector3(1 / 3, 1 / 3, 1 / 3);
     return {
       // rel: the spot as fractions of the model's resting bounding box, so an export can say roughly where it is
-      anchor: { mesh: meshes.indexOf(hit.object) + ':' + hit.object.name, tri: [hit.face.a, hit.face.b, hit.face.c], w: [b.x, b.y, b.z], at: hit.point.toArray(),
+      anchor: { mesh: meshes.indexOf(hit.object) + ':' + hit.object.name, tri: [hit.face.a, hit.face.b, hit.face.c], w: [b.x, b.y, b.z], at: hit.point.toArray(), n: hit.object.geometry.attributes.position.count,
         rel: ['x', 'y', 'z'].map((k) => (hit.point[k] - box.min[k]) / Math.max(box.max[k] - box.min[k], 1e-6)) },
       clip: state.clip, time: state.time,
     };
