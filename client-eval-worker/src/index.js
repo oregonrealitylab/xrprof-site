@@ -376,7 +376,7 @@ export class Store extends DurableObject {
       if (this.sql.exec("SELECT COUNT(*) AS n FROM threads WHERE slug = ? AND task = ?", p.slug, t.id).one().n >= MAX_THREADS) return fail(400, "This task has reached its comment limit.");
       const id = randId(14);
       this.sql.exec("INSERT INTO threads(id, slug, task, kind, anchor, clip, time, file, author, created) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        id, p.slug, t.id, kind, anchor ? JSON.stringify(anchor) : null, clean(b.clip, 120), num(b.time, 0, 36000, 0), t.file || "", me.name, Date.now());
+        id, p.slug, t.id, kind, anchor ? JSON.stringify(anchor) : null, clean(b.clip, 120), b.time === null || b.time === undefined ? -1 : num(b.time, 0, 36000, 0), t.file || "", me.name, Date.now()); // time -1: about the whole animation
       addComment(id, t.id, text);
       return json({ id });
     }
