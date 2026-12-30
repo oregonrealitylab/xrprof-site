@@ -198,7 +198,9 @@ export async function createViewer({ host, buffer, clips = [], onSpot, onOrb, on
     if (!hit || !hit.face) return null;
     const b = hit.barycoord || new THREE.Vector3(1 / 3, 1 / 3, 1 / 3);
     return {
-      anchor: { mesh: meshes.indexOf(hit.object) + ':' + hit.object.name, tri: [hit.face.a, hit.face.b, hit.face.c], w: [b.x, b.y, b.z], at: hit.point.toArray() },
+      // rel: the spot as fractions of the model's resting bounding box, so an export can say roughly where it is
+      anchor: { mesh: meshes.indexOf(hit.object) + ':' + hit.object.name, tri: [hit.face.a, hit.face.b, hit.face.c], w: [b.x, b.y, b.z], at: hit.point.toArray(),
+        rel: ['x', 'y', 'z'].map((k) => (hit.point[k] - box.min[k]) / Math.max(box.max[k] - box.min[k], 1e-6)) },
       clip: state.clip, time: state.time,
     };
   }
