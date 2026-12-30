@@ -324,6 +324,8 @@ async function viewSetup(slug) {
 async function viewTask(slug, taskId) {
   document.body.classList.add('in-viewer');
   let p, task, viewer = null, threads = [], dead = false, timer = 0, mode = { kind: 'list' }, scrubbing = false;
+  let cmp = null; // the time and frame boxes of the comment being written, on animation tasks
+  const FPS = 30; // frames are counted at 30 per second
   const stage = h('div', { class: 'vstage' }), panel = h('aside', { class: 'vpanel', 'aria-label': 'Comments' });
   const loading = h('div', { class: 'vload' }, h('p', {}, 'Loading model…'), h('div', { class: 'bar' }, h('i', {})));
   const titleEl = h('h1', {}), chip = h('span', { class: 'chip' }), nextEl = h('span', {});
@@ -381,6 +383,14 @@ async function viewTask(slug, taskId) {
     tp.time.textContent = s.time.toFixed(2) + ' / ' + secs(s.duration);
     tp.rate.textContent = (s.speed < 0.1 ? s.speed.toFixed(3) : s.speed.toFixed(2)) + '\u00d7';
     for (const b of transport.querySelectorAll('[data-clip]')) b.setAttribute('aria-pressed', b.dataset.clip === s.clip);
+    if (cmp) {
+      cmp.t.max = s.duration.toFixed(2); cmp.f.max = Math.round(s.duration * FPS);
+      // the box being typed in is left alone; everything else follows the timeline
+      if (cmp.from !== cmp.t) cmp.t.value = s.time.toFixed(2);
+      if (cmp.from !== cmp.f) cmp.f.value = Math.round(s.time * FPS);
+      cmp.from = null;
+      cmp.clip.textContent = task.clips.length > 1 ? 'In: ' + labelOf(s.clip) : '';
+    }
   };
 
   try {
@@ -437,7 +447,8 @@ async function viewTask(slug, taskId) {
   function openThread(id) {
     viewer.setPending(null); viewer.select(id); mode = { kind: 'thread', id }; drawPanel();
   }
-  const moment = (t) => (task.kind === 'animation' && t.clip ? 'at ' + secs(t.time) + (task.clips.length > 1 ? ' \u00b7 ' + labelOf(t.clip) : '') : '');
+  const timed = (t) => task.kind === 'animation' && !!t.clip && t.time >= 0;
+  const moment = (t) => (task.kind !== 'animation' || !t.clip ? '' : (t.time < 0 ? 'whole animation' : 'at ' + secs(t.time) + ' (frame ' + Math.round(t.time * FPS) + ')') + (task.clips.length > 1 ? ' \u00b7 ' + labelOf(t.clip) : ''));
   const comment = (c) => h('li', { class: 'cm' + (c.role === 'developer' ? ' dev' : '') },
     h('p', { class: 'meta' }, h('b', { text: c.author }), c.role === 'developer' ? h('span', { class: 'chip' }, 'Developer') : null, h('span', { class: 'dim' }, ago(c.at)),
       (isAdmin() || c.who === session.name.trim().replace(/\s+/g, ' ').toLowerCase()) ? h('button', { class: 'link', type: 'button', onclick: async () => { if (!confirm('Delete this comment?')) return; try { await api('/api/p/' + slug + '/comments/' + c.id, { method: 'DELETE' }); await afterMine(); if (mode.kind === 'thread' && !threads.find((t) => t.id === mode.id)) { mode = { kind: 'list' }; viewer.select(null); drawPanel(); } } catch (ex) { toast(ex.message); } } }, 'Delete') : null),
@@ -455,15 +466,32 @@ async function viewTask(slug, taskId) {
   };
 
   function drawPanel() {
+    cmp = null;
     if (mode.kind === 'compose') {
       const s = mode.spot;
+      let when = null;
+      if (task.kind === 'animation') {
+        const st = viewer.state;
+        const jump = (sec) => { if (Number.isFinite(sec)) { viewer.pause(); viewer.seek(sec); } };
+        const t = h('input', { class: 'field', type: 'number', inputMode: 'decimal', min: 0, max: st.duration.toFixed(2), step: 0.01, value: st.time.toFixed(2), onfocus: () => viewer.pause(), oninput: (e) => { cmp.from = t; jump(parseFloat(e.target.value)); } });
+        const f = h('input', { class: 'field', type: 'number', inputMode: 'numeric', min: 0, max: Math.round(st.duration * FPS), step: 1, value: Math.round(st.time * FPS), onfocus: () => viewer.pause(), oninput: (e) => { cmp.from = f; jump(parseInt(e.target.value, 10) / FPS); } });
+        const whole = h('input', { type: 'checkbox', onchange: () => { t.disabled = f.disabled = whole.checked; } });
+        const clip = h('span', { class: 'dim small' }, task.clips.length > 1 ? 'In: ' + labelOf(st.clip) : '');
+        cmp = { t, f, whole, clip, from: null };
+        when = h('fieldset', { class: 'when' }, h('legend', {}, 'Moment this comment is about'),
+          h('div', { class: 'whenrow' }, h('label', {}, 'Time (seconds)', t), h('label', {}, 'Frame (30 per second)', f)),
+          clip,
+          h('p', { class: 'dim small' }, 'Type a time or frame, or drag the timeline. The model moves to match, so you can check it is the right moment.'),
+          h('label', { class: 'check' }, whole, 'Applies to the whole animation, not one moment'));
+      }
       const w = writer('What do you notice here?', 'Post comment', async (text) => {
-        const out = await api('/api/p/' + slug + '/threads', { body: { task: taskId, kind: 'spot', anchor: s.anchor, clip: s.clip, time: s.time, body: text } });
+        const whole = cmp && cmp.whole.checked;
+        const out = await api('/api/p/' + slug + '/threads', { body: { task: taskId, kind: 'spot', anchor: s.anchor, clip: viewer.state.clip, time: whole ? null : viewer.state.time, body: text } });
         viewer.setPending(null); mode = { kind: 'thread', id: out.id }; await afterMine(); viewer.select(out.id); drawPanel();
       });
       fill(panel, h('h2', {}, 'New comment on this spot'),
-        task.kind === 'animation' && s.clip ? h('p', { class: 'dim' }, 'Paused ' + moment(s) + '. Your comment remembers this moment.') : h('p', { class: 'dim' }, 'The white orb marks the spot you picked.'),
-        w.form, h('button', { class: 'link', type: 'button', onclick: () => { viewer.setPending(null); mode = { kind: 'list' }; drawPanel(); } }, 'Cancel'));
+        h('p', { class: 'dim' }, 'The white orb marks the spot you picked.'),
+        when, w.form, h('button', { class: 'link', type: 'button', onclick: () => { viewer.setPending(null); mode = { kind: 'list' }; drawPanel(); } }, 'Cancel'));
       w.ta.focus();
       return;
     }
@@ -474,10 +502,12 @@ async function viewTask(slug, taskId) {
       fill(panel, 
         h('button', { class: 'link', type: 'button', onclick: () => { mode = { kind: 'list' }; viewer.select(null); drawPanel(); } }, '\u2190 All comments'),
         h('h2', {}, t.kind === 'spot' ? 'Comment ' + numOf(t) : 'General note', t.resolved ? h('span', { class: 'chip ok' }, 'Resolved') : null),
+        t.kind === 'spot' && moment(t) ? h('p', { class: 'dim', text: moment(t).replace(/^./, (c) => c.toUpperCase()) }) : null,
         t.kind === 'spot' && t.file !== task.file ? h('p', { class: 'dim small' }, 'Placed on an earlier version of the model.') : null,
         h('div', { class: 'row' },
           t.kind === 'spot' ? h('button', { class: 'btn ghost sm', type: 'button', onclick: () => viewer.lookAt(t.id) }, 'Show on model') : null,
-          moment(t) ? h('button', { class: 'btn ghost sm', type: 'button', onclick: () => { viewer.setClip(t.clip); viewer.pause(); viewer.seek(t.time); } }, 'Go to ' + secs(t.time) + (task.clips.length > 1 ? ' in ' + labelOf(t.clip) : '')) : null),
+          timed(t) ? h('button', { class: 'btn ghost sm', type: 'button', onclick: () => { viewer.setClip(t.clip); viewer.pause(); viewer.seek(t.time); } }, 'Go to ' + secs(t.time)) : null,
+          t.kind === 'spot' && task.kind === 'animation' && t.clip && t.time < 0 && task.clips.length > 1 ? h('button', { class: 'btn ghost sm', type: 'button', onclick: () => { viewer.setClip(t.clip); viewer.play(); } }, 'Play ' + labelOf(t.clip)) : null),
         h('ul', { class: 'cms' }, t.comments.map(comment)),
         w.form,
         isAdmin() ? h('div', { class: 'row' },
