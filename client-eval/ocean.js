@@ -13,7 +13,7 @@ float oceanCaustic(vec2 uv, float t) {
     i = p + vec2(cos(tt - i.x) + sin(tt + i.y), sin(tt - i.y) + cos(tt + i.x));
     c += 1.0 / length(vec2(p.x / (sin(i.x + tt) / 0.005), p.y / (cos(i.y + tt) / 0.005)));
   }
-  c = 1.17 - pow(c / 4.0, 1.4);
+  c = 1.17 - pow(max(c / 4.0, 0.0), 1.4);
   return clamp(pow(abs(c), 8.0), 0.0, 1.6);
 }
 float oceanHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -51,7 +51,8 @@ function soak(material, U) {
           oceanLit = mix(oceanLit, uOceanFog, 1.0 - exp(-uOceanDensity * uOceanDensity * oceanDist * oceanDist));
           vec3 oceanDry = outgoingLight * 1.12 + vec3(0.05) * pow(max(oceanN.y, 0.0), 6.0);                                  // wet skin in daylight
           outgoingLight = mix(outgoingLight, mix(oceanDry, oceanLit, oceanWet), uOcean);
-          float oceanFoam = exp(-pow(oceanBelow / (oceanBand * 0.55), 2.0)) * (0.55 + 0.45 * oceanNoise(vOceanPos.xz / oceanBand * 2.3 - uOceanTime));
+          float oceanF = oceanBelow / (oceanBand * 0.55);
+          float oceanFoam = exp(-oceanF * oceanF) * (0.55 + 0.45 * oceanNoise(vOceanPos.xz / oceanBand * 2.3 - uOceanTime));
           outgoingLight = mix(outgoingLight, vec3(0.93, 0.97, 0.98), 0.85 * oceanFoam * uOcean);
         }
         #include <opaque_fragment>`);
@@ -68,9 +69,12 @@ const ease = (t, a, b) => { const x = Math.min(1, Math.max(0, (t - a) / (b - a))
 export function surfaceFor(clip, time, duration) {
   if (!clip || !/lunge|feed|breach/i.test(clip) || !(duration > 0)) return DEEP;
   const t = time * 13 / duration;                                    // the feeding clips are timed on a 13 s pattern
-  const rise = ease(t, 0.5, 3.7), sink = ease(t, 8.3, 12.6);
-  const breach = -0.14 + 0.12 * ease(t, 4.8, 6.6);                   // about half the body clears the water for the gulp, then it settles
-  return DEEP + (breach - DEEP) * rise * (1 - sink);
+  // A feeding blue whale is far too heavy to leap clear. It comes up until about half of its mouth is out of the
+  // water for the gulp, then sinks again as the mouth closes, and is under the surface before it turns upright.
+  // Levels measured on the blue whale clips: half the mouth is out at 0.21 when rolled on its side. Upright, 0.12 keeps the raised upper jaw from standing tall.
+  const gulp = /side|roll/i.test(clip) ? 0.21 : 0.12, under = 0.50;
+  const rise = ease(t, 0.5, 3.6), dip = ease(t, 6.3, 8.4), sink = ease(t, 8.4, 12.6);
+  return (DEEP + (gulp - DEEP) * rise) * (1 - dip) * (1 - sink) + (under * dip) * (1 - sink) + DEEP * sink;
 }
 
 export function createOcean({ scene, camera, renderer, materials, lights, bounds }) {
@@ -93,7 +97,7 @@ export function createOcean({ scene, camera, renderer, materials, lights, bounds
       varying vec3 vDir; uniform float uTime, uAbove; uniform vec3 uTop, uMid, uDeep, uSkyHigh, uSkyLow;
       void main() {
         vec3 d = normalize(vDir); vec3 col;
-        if (uAbove > 0.5) col = d.y > 0.0 ? mix(uSkyLow, uSkyHigh, pow(d.y, 0.6)) : mix(uSkyLow * 0.55, uMid, smoothstep(0.0, -0.25, d.y));
+        if (uAbove > 0.5) col = d.y > 0.0 ? mix(uSkyLow, uSkyHigh, pow(max(d.y, 0.0), 0.6)) : mix(uSkyLow * 0.55, uMid, smoothstep(0.0, -0.25, d.y));
         else { col = mix(uMid, uDeep, smoothstep(0.0, -0.85, d.y)); col = mix(col, uTop, smoothstep(0.0, 0.95, d.y)); }
         gl_FragColor = vec4(col, 1.0);
         #include <colorspace_fragment>
@@ -120,7 +124,7 @@ export function createOcean({ scene, camera, renderer, materials, lights, bounds
           float fres = pow(1.0 - max(V.y, 0.0), 3.0);
           col = mix(vec3(0.02, 0.17, 0.27), mix(uSkyLow, uSkyHigh, 0.35), 0.06 + 0.84 * fres) + vec3(0.9) * rip * 0.10 * (0.25 + fres);
           alpha = mix(0.30, 0.97, fres);
-          col = mix(col, uSkyLow * 0.8, 1.0 - exp(-pow(dist / (uRadius * 30.0), 2.0)));                 // fades into the horizon
+          float far = dist / (uRadius * 30.0); col = mix(col, uSkyLow * 0.8, 1.0 - exp(-far * far));                 // fades into the horizon
         } else {
           float window = smoothstep(0.50, 0.78, -V.y);                                                    // light only comes straight down through the surface
           col = mix(vec3(0.03, 0.20, 0.30), vec3(0.40, 0.74, 0.88), window) + vec3(0.55, 0.80, 0.85) * rip * (0.12 + 0.5 * window);
@@ -156,7 +160,7 @@ export function createOcean({ scene, camera, renderer, materials, lights, bounds
         void main() {
           vUv = uv; float along = 1.0 - uv.y;                                       // 0 at the surface, 1 at the bottom of the shaft
           vec3 c = uBase + uAxis * along * uLen;
-          vec3 side = normalize(cross(uAxis, normalize(cameraPosition - c)));
+          vec3 side = cross(uAxis, normalize(cameraPosition - c)); side = side / max(length(side), 1e-4);
           vec3 wp = c + side * (uv.x - 0.5) * uWidth * (0.55 + 0.9 * along);        // shafts spread as they go down
           gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
         }`,
@@ -165,12 +169,13 @@ export function createOcean({ scene, camera, renderer, materials, lights, bounds
         float h(float x) { return fract(sin(x * 127.1 + uSeed) * 43758.5453); }
         float n1(float x) { float i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(h(i), h(i + 1.0), f); }
         void main() {
-          float along = 1.0 - vUv.y;
-          float across = pow(sin(3.14159265 * vUv.x), 1.6);
+          float along = clamp(1.0 - vUv.y, 0.0, 1.0);
+          float across = pow(clamp(sin(3.14159265 * clamp(vUv.x, 0.0, 1.0)), 0.0, 1.0), 1.6);
           float streak = 0.45 + 0.55 * n1(vUv.x * 7.0 + uSeed) * n1(vUv.x * 19.0 - uTime * 0.07);     // finer beams inside the shaft
-          float fade = smoothstep(0.0, 0.10, along) * pow(1.0 - along, 1.35);                          // strongest near the surface, gone at depth
+          float fade = smoothstep(0.0, 0.10, along) * pow(clamp(1.0 - along, 0.0, 1.0), 1.35);                          // strongest near the surface, gone at depth
           float flicker = 0.62 + 0.38 * sin(uTime * (0.35 + 0.3 * h(3.0)) + uSeed + along * 2.5);
-          gl_FragColor = vec4(vec3(0.50, 0.82, 0.95) * across * streak * fade * flicker * uGain * (1.0 - 0.8 * uAbove), 1.0);
+          float beam = across * streak * fade * flicker * uGain * (1.0 - 0.8 * uAbove);
+          gl_FragColor = vec4(vec3(0.50, 0.82, 0.95) * clamp(beam, 0.0, 1.0), 1.0);
         }`,
     });
     const ray = new THREE.Mesh(rayGeo, mat); ray.frustumCulled = false; ray.renderOrder = 5; group.add(ray); rays.push(ray);
@@ -210,12 +215,12 @@ export function createOcean({ scene, camera, renderer, materials, lights, bounds
         float blurOf(float z) { return clamp((abs(z - uFocus) - uRange) / (uRange * 3.5), 0.0, 1.0); }
         void main() {
           float z0 = eyeDepth(vUv), c0 = blurOf(z0);
-          vec3 acc = texture2D(tColor, vUv).rgb; float wsum = 1.0;
+          vec3 acc = clamp(texture2D(tColor, vUv).rgb, 0.0, 64.0); float wsum = 1.0;
           for (int i = 1; i <= 22; i++) {                                              // taps on a golden-angle spiral
             float fi = float(i), r = sqrt(fi / 22.0), a = fi * 2.39996323;
             vec2 uv = vUv + vec2(cos(a), sin(a)) * r * uMaxPx * uTexel * c0;
             float zs = eyeDepth(uv), w = zs >= z0 - uRange * 0.25 ? 1.0 : blurOf(zs);     // sharp things in front do not smear onto what is behind them
-            acc += texture2D(tColor, uv).rgb * w; wsum += w;
+            acc += clamp(texture2D(tColor, uv).rgb, 0.0, 64.0) * w; wsum += w;
           }
           gl_FragColor = vec4(acc / wsum, 1.0);
           #include <colorspace_fragment>
@@ -253,7 +258,7 @@ export function createOcean({ scene, camera, renderer, materials, lights, bounds
       const y = centre.y + radius * level;
       U.uSurface.value = y; surface.position.y = y; waterline.constant = y;
       U.uAbove.value = camera.position.y > y ? 1 : 0;
-      U.uBreach.value = 1 - ease(level, 0.05, 0.55);
+      U.uBreach.value = 1 - ease(level, 0.22, 0.60);
       for (const r of rays) r.material.uniforms.uBase.value.y = y;
       sky.position.copy(camera.position); sky.scale.setScalar(camera.far * 0.9);
       if (still) return;

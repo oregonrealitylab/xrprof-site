@@ -244,7 +244,7 @@ async function viewProject(slug) {
 async function viewSetup(slug) {
   const body = h('div', {}, h('p', { class: 'dim' }, 'Loading…'));
   shell('', body);
-  const { readClips, fetchModel, rememberModel } = await import('./viewer.js?v=5');
+  const { readClips, fetchModel, rememberModel } = await import('./viewer.js?v=6');
   let p, tasks, clipsOf = new Map(); // model id -> [{ name, duration }]
   const load = async () => { p = await api('/api/admin/projects/' + slug); tasks = p.tasks.map((t) => ({ id: t.id, kind: t.kind, title: t.title, guide: t.guide, file: t.file, clips: t.clips.map((c) => ({ ...c })) })); };
   try { await load(); } catch (ex) { body.replaceChildren(h('p', { class: 'err', text: ex.message }), h('a', { class: 'btn ghost', href: '#/' }, 'All projects')); return; }
@@ -381,7 +381,7 @@ async function viewTask(slug, taskId) {
   };
   drawStatus();
 
-  const { createViewer, fetchModel } = await import('./viewer.js?v=5');
+  const { createViewer, fetchModel } = await import('./viewer.js?v=6');
   let buffer;
   try { buffer = await fetchModel(API + '/api/p/' + slug + '/file/' + task.file, session.token, task.file, (f) => { loading.querySelector('i').style.width = Math.round(f * 100) + '%'; }); }
   catch (ex) { return fail(ex.message); }
