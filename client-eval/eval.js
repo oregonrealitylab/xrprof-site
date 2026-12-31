@@ -244,7 +244,7 @@ async function viewProject(slug) {
 async function viewSetup(slug) {
   const body = h('div', {}, h('p', { class: 'dim' }, 'Loading…'));
   shell('', body);
-  const { readClips, fetchModel, rememberModel } = await import('./viewer.js?v=4');
+  const { readClips, fetchModel, rememberModel } = await import('./viewer.js?v=5');
   let p, tasks, clipsOf = new Map(); // model id -> [{ name, duration }]
   const load = async () => { p = await api('/api/admin/projects/' + slug); tasks = p.tasks.map((t) => ({ id: t.id, kind: t.kind, title: t.title, guide: t.guide, file: t.file, clips: t.clips.map((c) => ({ ...c })) })); };
   try { await load(); } catch (ex) { body.replaceChildren(h('p', { class: 'err', text: ex.message }), h('a', { class: 'btn ghost', href: '#/' }, 'All projects')); return; }
@@ -381,7 +381,7 @@ async function viewTask(slug, taskId) {
   };
   drawStatus();
 
-  const { createViewer, fetchModel } = await import('./viewer.js?v=4');
+  const { createViewer, fetchModel } = await import('./viewer.js?v=5');
   let buffer;
   try { buffer = await fetchModel(API + '/api/p/' + slug + '/file/' + task.file, session.token, task.file, (f) => { loading.querySelector('i').style.width = Math.round(f * 100) + '%'; }); }
   catch (ex) { return fail(ex.message); }
@@ -432,6 +432,7 @@ async function viewTask(slug, taskId) {
   if (task.kind === 'animation') viewer.play();
 
   /* stage tools */
+  let wetTold = false;
   const seg = (label, options, onPick) => {
     const btns = options.map(([value, text], i) => h('button', { type: 'button', 'aria-pressed': i === 0, onclick: (e) => { for (const b of btns) b.setAttribute('aria-pressed', b === e.currentTarget); onPick(value); } }, text));
     return h('div', { class: 'seg', role: 'group', 'aria-label': label }, btns);
@@ -439,7 +440,10 @@ async function viewTask(slug, taskId) {
   stage.append(
     h('div', { class: 'vtools' },
       h('button', { class: 'btn ghost sm', type: 'button', onclick: () => viewer.resetView() }, 'Reset view'),
-      seg('Background', [['dark', 'Dark'], ['sea', 'Sea'], ['light', 'Light']], (v) => viewer.setBackground(v)),
+      seg('Background', [['dark', 'Dark'], ['sea', 'Sea'], ['light', 'Light'], ['underwater', 'Underwater']], (v) => {
+        viewer.setBackground(v);
+        if (v === 'underwater' && !wetTold) { wetTold = true; toast('Underwater view tints the skin blue. Use Dark or Light to judge its true colour.'); }
+      }),
       seg('Skin', [[false, 'Textured'], [true, 'Plain']], (v) => viewer.setPlain(v))),
     hintEl = h('p', { class: 'vhint' }));
   const drawHint = () => { const w = words(); fill(hintEl, w.rotate + ' to turn \u00b7 ' + w.zoom.toLowerCase() + ' to zoom \u00b7 ', h('b', {}, w.spotShort + ' to comment')); };

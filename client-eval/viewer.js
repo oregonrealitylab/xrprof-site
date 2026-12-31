@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createOcean } from './ocean.js?v=1';
 
 const buffers = new Map(); // model id -> Promise<ArrayBuffer>, so moving between tasks does not download again
 
@@ -73,9 +74,10 @@ export async function createViewer({ host, buffer, clips = [], onSpot, onOrb, on
   host.append(canvas);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(BACKGROUNDS.dark);
+  const flat = new THREE.Color(BACKGROUNDS.dark);
+  scene.background = flat;
   // Even, daylight-like lighting so skin colours read true from every side.
-  scene.add(new THREE.HemisphereLight(0xeaf2f8, 0x5c6870, 1.9));
+  const hemi = new THREE.HemisphereLight(0xeaf2f8, 0x5c6870, 1.9); scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xffffff, 2.0); sun.position.set(0.5, 1, 0.6); scene.add(sun);
   const fill = new THREE.DirectionalLight(0xdfe8f0, 0.7); fill.position.set(-0.6, -0.4, -0.7); scene.add(fill);
 
@@ -111,7 +113,7 @@ export async function createViewer({ host, buffer, clips = [], onSpot, onOrb, on
   function setSpeed(s) { state.speed = s; if (action) action.timeScale = s; }
 
   // Camera, framed on the model
-  const camera = new THREE.PerspectiveCamera(32, 1, 0.01, 1000);
+  const camera = new THREE.PerspectiveCamera(32, 1, 0.01, 1000); camera.layers.enable(1);
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true; controls.dampingFactor = 0.09; controls.zoomToCursor = true; controls.screenSpacePanning = true;
   const box = new THREE.Box3(), centre = new THREE.Vector3(), tmpBox = new THREE.Box3();
@@ -131,6 +133,9 @@ export async function createViewer({ host, buffer, clips = [], onSpot, onOrb, on
 
   if (clips.length) setClip(clips[0].name);
   measure();
+  // Optional underwater setting (off until chosen)
+  const ocean = createOcean({ scene, camera, renderer, lights: { hemi, sun, fill }, bounds: () => ({ centre: centre.clone(), radius }),
+    materials: [...new Set(meshes.flatMap((m) => [].concat(m.userData.own))), plain] });
 
   // Comment orbs
   const orbs = new Map(); // thread id -> { sprite, mesh, tri, w, at, kind, label }
@@ -156,8 +161,8 @@ export async function createViewer({ host, buffer, clips = [], onSpot, onOrb, on
     return o.mesh.localToWorld(out);
   }
   function makeSprite(kind, label) {
-    const mat = new THREE.SpriteMaterial({ map: orbTexture(kind, label), transparent: true, depthTest: false, depthWrite: false, sizeAttenuation: false });
-    const s = new THREE.Sprite(mat); s.renderOrder = 10; scene.add(s);
+    const mat = new THREE.SpriteMaterial({ fog: false, map: orbTexture(kind, label), transparent: true, depthTest: false, depthWrite: false, sizeAttenuation: false });
+    const s = new THREE.Sprite(mat); s.renderOrder = 10; s.layers.set(1); scene.add(s);   // pins live on their own layer so they are drawn sharp, after any depth of field
     return s;
   }
   function dropSprite(s) { scene.remove(s); s.material.map.dispose(); s.material.dispose(); }
@@ -252,7 +257,8 @@ export async function createViewer({ host, buffer, clips = [], onSpot, onOrb, on
     const beat = 1 + 0.08 * Math.sin(pulse * 3.2), unit = Math.max(1, 560 / (host.clientHeight || 560)); // keep orbs tappable on short screens
     for (const [id, o] of orbs) { place(o, o.sprite.position); o.sprite.scale.setScalar((id === selected ? 0.088 * beat : 0.06) * unit); o.sprite.material.opacity = selected && id !== selected ? 0.75 : 1; }
     if (pending) { place(pending, pending.sprite.position); pending.sprite.scale.setScalar(0.085 * beat * unit); }
-    renderer.render(scene, camera);
+    ocean.update(dt, state);
+    if (!ocean.render(camera.position.distanceTo(controls.target))) renderer.render(scene, camera);
     const sent = state.clip + '|' + state.time.toFixed(2) + '|' + state.playing + '|' + state.speed;
     if (sent !== lastSent) { lastSent = sent; onTick && onTick(state); }
   }
@@ -273,10 +279,13 @@ export async function createViewer({ host, buffer, clips = [], onSpot, onOrb, on
       const out = p.clone().sub(centre); if (out.lengthSq() < 1e-8) out.set(0, 0, 1);
       camera.position.copy(p).add(out.normalize().multiplyScalar(dist)); controls.target.copy(p); controls.update();
     },
-    setBackground(mode) { scene.background.set(BACKGROUNDS[mode] ?? BACKGROUNDS.dark); },
+    setBackground(mode) {
+      const wet = mode === 'underwater';
+      ocean.set(wet); scene.background = wet ? null : flat.set(BACKGROUNDS[mode] ?? BACKGROUNDS.dark);
+    },
     setPlain(on) { for (const m of meshes) m.material = on ? plain : m.userData.own; },
     dispose() {
-      cancelAnimationFrame(raf); ro.disconnect(); controls.dispose();
+      cancelAnimationFrame(raf); ro.disconnect(); controls.dispose(); ocean.dispose();
       canvas.removeEventListener('pointerdown', onDown); canvas.removeEventListener('pointerup', onUp);
       canvas.removeEventListener('dblclick', onDbl); canvas.removeEventListener('pointermove', onMove);
       for (const o of orbs.values()) dropSprite(o.sprite);
