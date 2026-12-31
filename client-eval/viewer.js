@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { createOcean } from './ocean.js?v=1';
+import { createOcean } from './ocean.js?v=2';
 
 const buffers = new Map(); // model id -> Promise<ArrayBuffer>, so moving between tasks does not download again
 
